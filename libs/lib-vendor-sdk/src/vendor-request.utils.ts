@@ -1,0 +1,36 @@
+import {
+  PaymentGenerateQrRequestDto,
+  VendorGenerateQrRequestDto,
+} from '@felexei/lib-contracts';
+
+export const buildCommonVendorGenerateQrRequest = (
+  request: PaymentGenerateQrRequestDto,
+): VendorGenerateQrRequestDto => ({
+  merchantId: request.merchantId,
+  orderId: request.orderId,
+  amount: request.amount,
+  currency: request.currency,
+  paymode: request.paymode,
+  payOpt: request.payOpt,
+  customerName: request.customerName,
+  customerEmail: request.customerEmail,
+  customerMobile: request.customerMobile,
+  vpa: request.vpa,
+  aggregatorID: request.aggregatorID,
+  customerID: request.customerID,
+  taxableValue: request.taxableValue,
+  gstIn: request.gstIn,
+  gst: request.gst,
+  cgst: request.cgst,
+  sgst: request.sgst,
+  igst: request.igst,
+  cess: request.cess,
+  gstIncentive: request.gstIncentive,
+  gstPercentage: request.gstPercentage,
+  invoiceDate: request.invoiceDate,
+  posTillNo: request.posTillNo,
+  terminalId: request.terminalId,
+  accountNo: request.accountNo,
+  accountIFSC: request.accountIFSC,
+  udfFields: request.udfFields,
+});

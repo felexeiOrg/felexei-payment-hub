@@ -1,0 +1,240 @@
+# Felexei Payment Hub – REST Client
+# 1) Start: nest start felexei-merchant-onboarding --watch
+# 2) Start: nest start auth-service --watch
+# 3) Start: nest start jio-payment-service --watch
+# 4) Start: npm run start:dev
+# 5) Click "Send Request" above any request below
+# Response opens in a side panel (not the terminal)
+
+@paymentHub = http://localhost:3000
+@merchantId = FELREPLACE_ME
+@partnerId = PARTNER_ID
+@accessKey = REPLACE_WITH_ACCESS_KEY_FROM_STEP_1
+@accessToken = REPLACE_WITH_ACCESS_TOKEN_FROM_AUTH_TOKEN_STEP
+
+### Health check
+GET {{paymentHub}}/v1/api
+
+### 1) Create merchant
+# Copy merchantId + accessKey from the response into @merchantId above
+POST {{paymentHub}}/v1/api/merchant-onboarding/create
+Content-Type: application/json
+
+{
+  "merchantName": "AGMONT TECHNOLOGIES (INDIA) PRIVATE LIMITED",
+  "legalEntityType": "Private Limited Company",
+  "registrationNumber": "U74999PN2017PTC169028",
+  "taxIdentification": {
+    "pan": "AAPCA2089K",
+    "gst": "27AAPCA2089K1Z5"
+  },
+  "contactDetails": {
+    "email": "merchant@abcretail.com",
+    "phone": "+91-9876543210",
+    "address": {
+      "line1": "199/43/1, Near Bharat Gas",
+      "line2": "KOPARGAON, Kopargaon",
+      "city": "Ahilyanagar",
+      "state": "MH",
+      "postalCode": "423601",
+      "country": "IN"
+    }
+  },
+  "bankAccount": {
+    "accountHolderName": "ABC Retail Pvt Ltd",
+    "accountNumber": "50200116802351",
+    "ifscCode": "HDFC0001782",
+    "bankName": "HDFC Bank"
+  },
+  "callbackConfig": {
+    "transactionStatusUrl": "https://merchant.abcretail.com/callbacks/status",
+    "refundStatusUrl": "https://merchant.abcretail.com/callbacks/refund"
+  },
+  "partnerId": "",
+  "vendorMapping": [
+    {
+      "productCode": "UPI_QR",
+      "vendorKey": "jiopay",
+      "priority": 1
+    },
+    {
+      "productCode": "UPI_QR",
+      "vendorKey": "gencash",
+      "priority": 2
+    }
+  ]
+}
+
+### 2) Set vendor credentials – jiopay
+POST {{paymentHub}}/v1/api/merchant-onboarding/vendor-credentials
+Content-Type: application/json
+
+{
+  "merchantId": "{{merchantId}}",
+  "productCode": "UPI_QR",
+  "vendorKey": "jiopay",
+  "vendorMerchantId": "JP2001100061194",
+  "vendorAccessKey": "replace-jiopay-secret"
+}
+
+### 2b) Set vendor credentials – gencash
+POST {{paymentHub}}/v1/api/merchant-onboarding/vendor-credentials
+Content-Type: application/json
+
+{
+  "merchantId": "{{merchantId}}",
+  "productCode": "UPI_QR",
+  "vendorKey": "gencash",
+  "vendorMerchantId": "260219653020",
+  "vendorAccessKey": "replace-gencash-secret"
+}
+
+### 3) Update vendor priority – jiopay active
+POST {{paymentHub}}/v1/api/merchant-onboarding/vendor-priority
+Content-Type: application/json
+
+{
+  "merchantId": "{{merchantId}}",
+  "productCode": "UPI_QR",
+  "vendorKey": "jiopay",
+  "priority": 1
+}
+
+### 3b) PG mapping priority – switch to gencash
+POST {{paymentHub}}/v1/api/pg-mapping/priority
+Content-Type: application/json
+
+{
+  "merchantId": "{{merchantId}}",
+  "productCode": "UPI_QR",
+  "vendorKey": "gencash",
+  "priority": 1
+}
+
+### 4) List vendor mappings
+POST {{paymentHub}}/v1/api/merchant-onboarding/vendor-mappings
+Content-Type: application/json
+
+{
+  "merchantId": "{{merchantId}}",
+  "productCode": "UPI_QR"
+}
+
+### 5) PG mapping create
+POST {{paymentHub}}/v1/api/pg-mapping/create
+Content-Type: application/json
+
+{
+  "merchantId": "{{merchantId}}",
+  "productCode": "UPI_QR",
+  "vendorKey": "vimopay",
+  "priority": 3,
+  "isPrimary": false
+}
+
+### 6) PG mapping assign credentials
+POST {{paymentHub}}/v1/api/pg-mapping/assign
+Content-Type: application/json
+
+{
+  "merchantId": "{{merchantId}}",
+  "productCode": "UPI_QR",
+  "vendorKey": "vimopay",
+  "vendorMerchantId": "VIMO123",
+  "vendorAccessKey": "replace-vimopay-secret",
+  "saltKey": "optional-salt",
+  "encryptDecryptKey": "optional-enc-key",
+  "userId": "optional-user"
+}
+
+### 7) Partner merchants list
+GET {{paymentHub}}/v1/api/merchant-onboarding/partners/{{partnerId}}/merchants
+
+### 8) Block merchant
+POST {{paymentHub}}/v1/api/merchant-onboarding/block
+Content-Type: application/json
+
+{
+  "merchantId": "{{merchantId}}"
+}
+
+### 9) Unblock merchant
+POST {{paymentHub}}/v1/api/merchant-onboarding/unblock
+Content-Type: application/json
+
+{
+  "merchantId": "{{merchantId}}"
+}
+
+### 10) Blocked status
+POST {{paymentHub}}/v1/api/merchant-onboarding/blocked-status
+Content-Type: application/json
+
+{
+  "merchantId": "{{merchantId}}"
+}
+
+### 11) Issue access token (auth-service via gateway)
+# Copy accessToken from the response into @accessToken above
+POST {{paymentHub}}/v1/api/auth/token
+Content-Type: application/json
+
+{
+  "merchantId": "{{merchantId}}",
+  "accessKey": "{{accessKey}}"
+}
+
+### 12) Introspect access token
+POST {{paymentHub}}/v1/api/auth/introspect
+Content-Type: application/json
+
+{
+  "token": "{{accessToken}}"
+}
+
+### 13) Generate QR (live JioPay path)
+POST {{paymentHub}}/v1/api/generate-qr/qr
+Content-Type: application/json
+Authorization: Bearer {{accessToken}}
+
+{
+  "merchantId": "{{merchantId}}",
+  "orderId": "ORDER-0001",
+  "amount": 100,
+  "currency": "INR",
+  "productCode": "UPI_QR",
+  "payOpt": "UPIQR",
+  "customerName": "Test Customer",
+  "customerEmail": "test@example.com",
+  "customerMobile": "9876543210"
+}
+
+### 14) JioPay status check
+POST {{paymentHub}}/v1/api/generate-qr/status-check
+Content-Type: application/json
+Authorization: Bearer {{accessToken}}
+
+{
+  "merchantId": "{{merchantId}}",
+  "merchantTxnNo": "ORDER-0001",
+  "amount": 100
+}
+
+### 15) JioPay callback (vendor -> hub webhook)
+# In production JioPay must send an `X-Felexei-Signature` header:
+#   hex(HMAC_SHA256(rawRequestBody, JIOPAY_CALLBACK_SECRET))
+# Without a valid signature this returns 401 Unauthorized.
+POST {{paymentHub}}/v1/api/jiopay-callback
+Content-Type: application/json
+X-Felexei-Signature: REPLACE_WITH_HMAC_SHA256_HEX_OF_BODY
+
+{
+  "merchantId": "{{merchantId}}",
+  "merchantTxnNo": "ORDER-0001",
+  "txnID": "JIOPAYTXN0001",
+  "amount": "100.00",
+  "responseCode": "0000",
+  "respDescription": "SUCCESS",
+  "paymentMode": "UPI",
+  "paymentDateTime": "2026-07-20T12:00:00"
+}
