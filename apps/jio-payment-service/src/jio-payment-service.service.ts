@@ -66,19 +66,18 @@ export class JioPaymentServiceService {
   }
 
   async statusCheck(body: any) {
-    const apiUrl = this.configService.get<string>('JIOPAY_STATUS_API_URL');
+    const apiUrl = this.readEnv('JIOPAY_STATUS_API_URL');
     const baseUrl =
-      this.configService.get<string>('JIOPAY_BASE_URL') ??
-      'https://uat.jiopay.co.in/tsp/pg/api';
+      this.readEnv('JIOPAY_BASE_URL') ?? 'https://uat.jiopay.co.in/tsp/pg/api';
     const merchantId =
       body?.merchantID?.trim?.() ??
       body?.merchantId?.trim?.() ??
-      this.configService.get<string>('JIOPAY_MERCHANT_ID');
+      this.readEnv('JIOPAY_MERCHANT_ID');
     const secretKey =
-      body?.vendorAccessKey?.trim?.() ??
-      this.configService.get<string>('JIOPAY_SECRET_KEY');
+      body?.vendorAccessKey?.trim?.() ?? this.readEnv('JIOPAY_SECRET_KEY');
 
-    if (!apiUrl && !merchantId && !secretKey) {
+    // No status API configured → mock success (local/dev).
+    if (!apiUrl) {
       return 'success';
     }
 
@@ -164,23 +163,38 @@ export class JioPaymentServiceService {
     return data;
   }
 
+  /** Empty .env values (e.g. JIOPAY_QR_API_URL=) must be treated as unset. */
+  private readEnv(key: string): string | undefined {
+    const value = this.configService.get<string>(key);
+    if (value == null) {
+      return undefined;
+    }
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+
   private async callVendorApi(
     payload: VendorGenerateQrRequestDto,
   ): Promise<{ qrString: string }> {
-    const apiUrl = this.configService.get<string>('JIOPAY_API_URL');
+    const apiUrl = this.readEnv('JIOPAY_API_URL');
+    const qrApiUrl = this.readEnv('JIOPAY_QR_API_URL');
     const baseUrl =
-      this.configService.get<string>('JIOPAY_QR_API_URL') ??
-      this.configService.get<string>('JIOPAY_BASE_URL') ??
+      qrApiUrl ??
+      this.readEnv('JIOPAY_BASE_URL') ??
       'https://uat.jiopay.co.in/tsp/pg/api';
     const merchantId =
       payload.vendorMerchantId ??
       payload.merchantId ??
-      this.configService.get<string>('JIOPAY_MERCHANT_ID');
+      this.readEnv('JIOPAY_MERCHANT_ID');
     const secretKey =
-      payload.vendorAccessKey ??
-      this.configService.get<string>('JIOPAY_SECRET_KEY');
+      payload.vendorAccessKey ?? this.readEnv('JIOPAY_SECRET_KEY');
 
-    if (!apiUrl && !merchantId && !secretKey) {
+    // No QR endpoint configured → mock (local/dev). Payload vendor creds alone
+    // must not force a call to a relative path like "/generateQR".
+    if (!apiUrl && !qrApiUrl) {
+      this.logger.warn(
+        'JIOPAY_QR_API_URL not set – returning mock QR string',
+      );
       return {
         qrString: `JIOPAY:${payload.orderId}:${payload.amount}`,
       };
@@ -198,6 +212,12 @@ export class JioPaymentServiceService {
       apiUrl ??
       (baseUrl.endsWith('/generateQR') ? baseUrl : `${baseUrl}/generateQR`);
 
+    if (!/^https?:\/\//i.test(resolvedUrl)) {
+      throw new RpcException({
+        status: 'error',
+        message: `Invalid JioPay QR URL: ${resolvedUrl}`,
+      });
+    }
     const requestType = this.resolveRequestType(payload.payOpt).trim();
     const amount = Number(payload.amount).toFixed(2).trim();
     const currency = '356';
