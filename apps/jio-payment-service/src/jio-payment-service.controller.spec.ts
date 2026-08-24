@@ -7,6 +7,18 @@ describe('JioPaymentServiceController', () => {
   const serviceMock = {
     generateQr: jest.fn().mockResolvedValue({ qrString: 'JIOPAY:ORDER:10' }),
     statusCheck: jest.fn().mockResolvedValue('success'),
+    initiateRefund: jest.fn().mockResolvedValue({
+      success: true,
+      status: 'INITIATED',
+      code: '00',
+      message: 'Refund initiated successfully',
+      data: {
+        felexeiTransactionId: 'FEL202608240000000001',
+        merchantOrderId: 'ORDER-1',
+        refundId: 'REF202608240000000001',
+        amount: 10,
+      },
+    }),
     saveCallback: jest.fn().mockResolvedValue({ status: 'saved' }),
   };
 
@@ -41,5 +53,16 @@ describe('JioPaymentServiceController', () => {
       foo: 'bar',
     });
     expect(result.status).toBe('saved');
+  });
+
+  it('delegates initiateRefund to the service', async () => {
+    const result = await controller.initiateRefund({
+      vendorMerchantId: 'JP2001100061034',
+      vendorAccessKey: 'test-secret-key-20chars',
+      felexeiTransactionId: 'FEL202608240000000001',
+      amount: '10.00',
+    });
+    expect(serviceMock.initiateRefund).toHaveBeenCalled();
+    expect(result.data.refundId).toBe('REF202608240000000001');
   });
 });

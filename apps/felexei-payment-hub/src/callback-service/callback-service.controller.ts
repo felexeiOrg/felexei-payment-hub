@@ -17,4 +17,13 @@ export class CallbackServiceController {
   ) {
     return this.callbackServiceService.handleJiopayCallback(request, body);
   }
+
+  @Public()
+  @Post('/generate-qr/callback/jiopay')
+  handleJiopayGenerateQrCallback(
+    @Req() request: Request,
+    @Body() body: Record<string, unknown>,
+  ) {
+    return this.callbackServiceService.handleJiopayCallback(request, body);
+  }
 }

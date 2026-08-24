@@ -65,7 +65,8 @@ Content-Type: application/json
   ]
 }
 
-### 2) Set vendor credentials – jiopay
+### 2) Set vendor credentials – jiopay (UAT)
+# Use the same secret as JIOPAY_SECRET_KEY in .env
 POST {{paymentHub}}/v1/api/merchant-onboarding/vendor-credentials
 Content-Type: application/json
 
@@ -73,8 +74,8 @@ Content-Type: application/json
   "merchantId": "{{merchantId}}",
   "productCode": "UPI_QR",
   "vendorKey": "jiopay",
-  "vendorMerchantId": "JP2001100061194",
-  "vendorAccessKey": "replace-jiopay-secret"
+  "vendorMerchantId": "JP2001100061034",
+  "vendorAccessKey": "REPLACE_WITH_JIOPAY_SECRET_FROM_ENV"
 }
 
 ### 2b) Set vendor credentials – gencash
@@ -209,18 +210,29 @@ Authorization: Bearer {{accessToken}}
   "customerMobile": "9876543210"
 }
 
-### 14) JioPay status check
+### 14) JioPay status check (merchant filters by felexeiTransactionId only)
 POST {{paymentHub}}/v1/api/generate-qr/status-check
 Content-Type: application/json
 Authorization: Bearer {{accessToken}}
 
 {
   "merchantId": "{{merchantId}}",
-  "merchantTxnNo": "ORDER-0001",
-  "amount": 100
+  "productCode": "UPI_QR",
+  "felexeiTransactionId": "FELREPLACE_WITH_TXN_FROM_QR"
 }
 
-### 15) JioPay callback (vendor -> hub webhook)
+### 15) Initiate refund (path typo `initate` is intentional)
+POST {{paymentHub}}/v1/api/refund-mng/initate
+Content-Type: application/json
+Authorization: Bearer {{accessToken}}
+
+{
+  "productCode": "UPI_QR",
+  "felexeiTransactionId": "FELREPLACE_WITH_TXN_FROM_QR",
+  "amount": "100.00"
+}
+
+### 16) JioPay callback (vendor -> hub webhook)
 # In production JioPay must send an `X-Felexei-Signature` header:
 #   hex(HMAC_SHA256(rawRequestBody, JIOPAY_CALLBACK_SECRET))
 # Without a valid signature this returns 401 Unauthorized.
@@ -229,8 +241,8 @@ Content-Type: application/json
 X-Felexei-Signature: REPLACE_WITH_HMAC_SHA256_HEX_OF_BODY
 
 {
-  "merchantId": "{{merchantId}}",
-  "merchantTxnNo": "ORDER-0001",
+  "merchantId": "JP2001100061034",
+  "merchantTxnNo": "FELREPLACE_WITH_TXN_FROM_QR",
   "txnID": "JIOPAYTXN0001",
   "amount": "100.00",
   "responseCode": "0000",

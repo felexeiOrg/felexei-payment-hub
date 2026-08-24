@@ -10,6 +10,7 @@ import { PgMappingModule } from './pg-mapping/pg-mapping.module';
 import { AuthModule } from './auth/auth.module';
 import { GenerateQrModule } from './generate-qr/generate-qr.module';
 import { CallbackServiceModule } from './callback-service/callback-service.module';
+import { RefundMngModule } from './refund-mng/refund-mng.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { CallbackServiceModule } from './callback-service/callback-service.modul
     PgMappingModule,
     AuthModule,
     GenerateQrModule,
+    RefundMngModule,
     CallbackServiceModule,
   ],
   controllers: [AppController],

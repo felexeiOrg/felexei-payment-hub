@@ -3,6 +3,8 @@ import {
   ExecutionContext,
   Inject,
   Injectable,
+  Logger,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ClientProxy } from '@nestjs/microservices';
@@ -22,6 +24,8 @@ const INTERNAL_API_KEY_HEADER = 'x-internal-api-key';
  */
 @Injectable()
 export class CombinedAuthGuard implements CanActivate {
+  private readonly logger = new Logger(CombinedAuthGuard.name);
+
   constructor(
     @Inject(AUTH_SERVICE_CLIENT) private readonly authClient: ClientProxy,
     private readonly reflector: Reflector,
@@ -53,30 +57,54 @@ export class CombinedAuthGuard implements CanActivate {
     const expectedKey = process.env.INTERNAL_API_KEY;
 
     if (!expectedKey || expectedKey.length < 32) {
-      return false;
+      this.logger.warn(
+        `[Auth] internal key rejected ${request.method} ${request.originalUrl}: INTERNAL_API_KEY missing or too short`,
+      );
+      throw new UnauthorizedException(
+        'Internal API key is not configured on server',
+      );
     }
     if (!providedKey || providedKey.length === 0) {
-      return false;
+      this.logger.warn(
+        `[Auth] internal key rejected ${request.method} ${request.originalUrl}: missing x-internal-api-key`,
+      );
+      throw new UnauthorizedException('Missing x-internal-api-key header');
     }
     const providedBuffer = Buffer.from(providedKey, 'utf8');
     const expectedBuffer = Buffer.from(expectedKey, 'utf8');
-    if (providedBuffer.length !== expectedBuffer.length) {
-      return false;
+    if (
+      providedBuffer.length !== expectedBuffer.length ||
+      !timingSafeEqual(providedBuffer, expectedBuffer)
+    ) {
+      this.logger.warn(
+        `[Auth] internal key rejected ${request.method} ${request.originalUrl}: key mismatch`,
+      );
+      throw new UnauthorizedException('Invalid x-internal-api-key');
     }
-    return timingSafeEqual(providedBuffer, expectedBuffer);
+    return true;
   }
 
-  private async validateAccessToken(context: ExecutionContext): Promise<boolean> {
+  private async validateAccessToken(
+    context: ExecutionContext,
+  ): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request>();
     const authHeader = request.headers.authorization;
     if (!authHeader) {
-      return false;
+      this.logger.warn(
+        `[Auth] rejected ${request.method} ${request.originalUrl}: missing Authorization Bearer token`,
+      );
+      throw new UnauthorizedException(
+        'Missing Authorization Bearer token. Call POST /v1/api/auth/token first.',
+      );
     }
     const token = Array.isArray(authHeader)
-      ? authHeader[0]?.replace('Bearer ', '')
-      : authHeader.replace('Bearer ', '');
+      ? authHeader[0]?.replace(/^Bearer\s+/i, '')
+      : authHeader.replace(/^Bearer\s+/i, '');
     if (!token) {
-      return false;
+      this.logger.warn(
+        `[Auth] rejected ${request.method} ${request.originalUrl}: empty Bearer token`,
+      );
+      throw new UnauthorizedException('Empty Authorization Bearer token');
     }
     try {
       const result = await firstValueFrom(
@@ -84,9 +112,23 @@ export class CombinedAuthGuard implements CanActivate {
           token,
         }),
       );
-      return Boolean(result?.active);
-    } catch {
-      return false;
+      if (!result?.active) {
+        this.logger.warn(
+          `[Auth] rejected ${request.method} ${request.originalUrl}: token inactive or invalid`,
+        );
+        throw new UnauthorizedException('Invalid or inactive access token');
+      }
+      return true;
+    } catch (error) {
+      if (error instanceof UnauthorizedException) {
+        throw error;
+      }
+      this.logger.warn(
+        `[Auth] rejected ${request.method} ${request.originalUrl}: auth.introspect failed (${error instanceof Error ? error.message : 'unknown'})`,
+      );
+      throw new UnauthorizedException(
+        'Unable to validate access token (is auth-service running?)',
+      );
     }
   }
 
@@ -98,3 +140,4 @@ export class CombinedAuthGuard implements CanActivate {
     return typeof value === 'string' ? value : undefined;
   }
 }
+

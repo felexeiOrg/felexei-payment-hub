@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -17,6 +18,7 @@ import {
 } from '@felexei/lib-contracts';
 import { AUTH_SERVICE_CLIENT } from '@felexei/lib-auth';
 import { VendorAdapterFactory } from '@felexei/lib-vendor-sdk';
+import { toHttpException } from '../common/rpc-to-http';
 
 const MERCHANT_SERVICE_CLIENT = 'MERCHANT_SERVICE_CLIENT';
 
@@ -40,7 +42,7 @@ export class GenerateQrService {
         'merchant.resolve_vendor',
         {
           merchantId,
-          productCode: body.productCode ?? 'DEFAULT',
+          productCode: body.productCode ?? 'UPI_QR',
         },
       ),
     );
@@ -86,12 +88,22 @@ export class GenerateQrService {
     };
 
     const adapter = VendorAdapterFactory.getAdapter(vendorKey);
-    const vendorResponse = await firstValueFrom(
-      this.jiopayClient.send<Record<string, unknown>>(
-        'vendor.generate_qr',
-        payload,
-      ),
-    );
+    let vendorResponse: Record<string, unknown>;
+    try {
+      vendorResponse = await firstValueFrom(
+        this.jiopayClient.send<Record<string, unknown>>(
+          'vendor.generate_qr',
+          payload,
+        ),
+      );
+    } catch (error) {
+      toHttpException(error, 'QR generation failed', {
+        data: {
+          felexeiTransactionId,
+          merchantOrderId: String(body?.orderId ?? ''),
+        },
+      });
+    }
 
     const qrString = (vendorResponse as { qrString?: string }).qrString;
     if (qrString) {
@@ -112,9 +124,9 @@ export class GenerateQrService {
       code: '00',
       message: 'QR generated successfully',
       data: {
-        gatewayTransactionId: String(normalized.transactionId ?? ''),
+        gatewayTransactionId: felexeiTransactionId,
         merchantOrderId: String(payload.orderId ?? ''),
-        felexeiTransactionId: String(normalized.felexeiTransactionId ?? ''),
+        felexeiTransactionId,
         vendor: normalized.vendorKey,
         amount: Number(payload.amount),
         currency: String(payload.currency ?? ''),
@@ -129,12 +141,17 @@ export class GenerateQrService {
   async statusCheck(body: any, authHeader?: string) {
     const merchantId = await this.authenticate(body, authHeader);
 
+    const felexeiTransactionId = String(body?.felexeiTransactionId ?? '').trim();
+    if (!felexeiTransactionId) {
+      throw new BadRequestException('felexeiTransactionId is required');
+    }
+
     const vendorMapping = await firstValueFrom(
       this.merchantClient.send<MerchantResolveVendorResponseDto>(
         'merchant.resolve_vendor',
         {
           merchantId,
-          productCode: body.productCode ?? 'DEFAULT',
+          productCode: body.productCode ?? 'UPI_QR',
         },
       ),
     );
@@ -168,13 +185,14 @@ export class GenerateQrService {
       );
     }
 
+    // Merchant only sends felexeiTransactionId; JioPay refs resolved in jio-payment-service.
     const payload = {
-      ...body,
+      felexeiTransactionId,
+      productCode: body.productCode ?? 'UPI_QR',
       merchantId,
+      merchantID: vendorCredentials.vendorMerchantId,
       vendorMerchantId: vendorCredentials.vendorMerchantId,
       vendorAccessKey: vendorCredentials.vendorAccessKey,
-      saltKey: vendorCredentials.saltKey,
-      encryptDecryptKey: vendorCredentials.encryptDecryptKey,
     };
 
     return await firstValueFrom(
@@ -182,6 +200,10 @@ export class GenerateQrService {
         'vendor.status_check',
         payload,
       ),
+    ).catch((error) =>
+      toHttpException(error, 'Status check failed', {
+        data: { felexeiTransactionId },
+      }),
     );
   }
 
@@ -203,7 +225,6 @@ export class GenerateQrService {
 
     const merchantId = tokenResponse.merchantId;
 
-    // Security: Reject if payload contains a different merchantID - token must match payload.
     const payloadMerchantId =
       body?.merchantId ?? body?.merchant_id ?? body?.merchantID;
     if (

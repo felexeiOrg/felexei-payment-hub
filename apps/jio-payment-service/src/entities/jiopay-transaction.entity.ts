@@ -2,7 +2,9 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   PrimaryGeneratedColumn,
+  UpdateDateColumn,
 } from 'typeorm';
 
 @Entity({ name: 'jiopay_transactions' })
@@ -10,11 +12,21 @@ export class JiopayTransaction {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
+  /** Legacy / internal key; prefer felexeiTransactionId for merchant APIs. */
   @Column()
   transactionId!: string;
 
+  @Index({ unique: true })
+  @Column()
+  felexeiTransactionId!: string;
+
+  /** Ref sent to JioPay as merchantRefNo / merchantTxnNo (same as felexeiTransactionId). */
+  @Column()
+  merchantRefNo!: string;
+
+  /** JioPay txnID from callback / status (populated after payment). */
   @Column({ nullable: true })
-  felexeiTransactionId?: string;
+  jioTxnId?: string;
 
   @Column({ nullable: true })
   externalClientId?: string;
@@ -31,12 +43,19 @@ export class JiopayTransaction {
   @Column()
   currency!: string;
 
-  @Column()
-  qrData!: string;
+  @Column({ nullable: true })
+  qrData?: string;
+
+  /** INITIATED | PENDING | SUCCESS | FAILED */
+  @Column({ default: 'INITIATED' })
+  status!: string;
 
   @Column({ type: 'jsonb', nullable: true })
   raw?: Record<string, unknown>;
 
   @CreateDateColumn()
   createdAt!: Date;
+
+  @UpdateDateColumn()
+  updatedAt!: Date;
 }

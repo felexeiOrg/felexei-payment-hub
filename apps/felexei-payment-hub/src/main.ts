@@ -1,11 +1,14 @@
-import { ValidationPipe } from '@nestjs/common';
+import { BadRequestException, Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { json } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { AllExceptionsFilter } from './common/all-exceptions.filter';
+import { HttpLoggingInterceptor } from './common/http-logging.interceptor';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const validationLogger = new Logger('ValidationPipe');
 
   app.use(
     helmet({
@@ -42,11 +45,27 @@ async function bootstrap() {
   );
 
   app.setGlobalPrefix('v1/api');
+  app.useGlobalInterceptors(new HttpLoggingInterceptor());
+  app.useGlobalFilters(new AllExceptionsFilter());
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
       transform: true,
       forbidNonWhitelisted: false,
+      exceptionFactory: (errors) => {
+        const details = errors.map((e) => ({
+          property: e.property,
+          constraints: e.constraints,
+          value: e.value,
+          children: e.children?.length ? e.children : undefined,
+        }));
+        validationLogger.warn(`[DTO rejected] ${JSON.stringify(details)}`);
+        return new BadRequestException({
+          message: 'Validation failed',
+          error: 'Bad Request',
+          details,
+        });
+      },
     }),
   );
   await app.listen(process.env.PORT ?? 3000);

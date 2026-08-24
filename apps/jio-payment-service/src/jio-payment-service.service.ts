@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import axios from 'axios';
 import axiosRetry from 'axios-retry';
-import { createHmac } from 'crypto';
+import { createHmac, randomInt } from 'crypto';
 import { Repository } from 'typeorm';
 import { VendorGenerateQrRequestDto } from '@felexei/lib-contracts';
 import { RpcException } from '@nestjs/microservices';
@@ -37,48 +37,130 @@ export class JioPaymentServiceService {
         message: 'Order ID is required',
       });
     }
-    const existing = await this.transactionRepo.findOne({
+
+    const felexeiTransactionId = (
+      payload.felexeiTransactionId ?? payload.orderId
+    ).trim();
+    const merchantRefNo = felexeiTransactionId;
+
+    const existingOrder = await this.transactionRepo.findOne({
       where: { orderId: payload.orderId },
     });
-    if (existing) {
+    if (existingOrder) {
       throw new RpcException({
         status: 'error',
         message: 'Duplicate order ID',
       });
     }
-    const response = await this.callVendorApi(payload);
-
-    const record = this.transactionRepo.create({
-      transactionId: payload.orderId,
-      felexeiTransactionId: payload.felexeiTransactionId ?? payload.orderId,
-      externalClientId: payload.orderId,
-      merchantId: payload.merchantId,
-      orderId: payload.orderId,
-      amount: payload.amount,
-      currency: payload.currency,
-      qrData: response.qrString,
-      raw: response,
+    const existingTxn = await this.transactionRepo.findOne({
+      where: { felexeiTransactionId },
     });
+    if (existingTxn) {
+      throw new RpcException({
+        status: 'error',
+        message: 'Duplicate felexeiTransactionId',
+      });
+    }
 
-    await this.transactionRepo.save(record);
+    try {
+      const response = await this.callVendorApi({
+        ...payload,
+        felexeiTransactionId,
+      });
 
-    return response;
+      await this.transactionRepo.save(
+        this.transactionRepo.create({
+          transactionId: felexeiTransactionId,
+          felexeiTransactionId,
+          merchantRefNo,
+          externalClientId: payload.orderId,
+          merchantId: payload.merchantId,
+          orderId: payload.orderId,
+          amount: payload.amount,
+          currency: payload.currency,
+          qrData: response.qrString,
+          status: 'INITIATED',
+        }),
+      );
+
+      return {
+        qrString: response.qrString,
+        felexeiTransactionId,
+        merchantRefNo,
+        merchantOrderId: payload.orderId,
+        status: 'INITIATED',
+      };
+    } catch (error) {
+      const message = this.extractErrorMessage(error, 'QR generation failed');
+
+      await this.transactionRepo.save(
+        this.transactionRepo.create({
+          transactionId: felexeiTransactionId,
+          felexeiTransactionId,
+          merchantRefNo,
+          externalClientId: payload.orderId,
+          merchantId: payload.merchantId,
+          orderId: payload.orderId,
+          amount: payload.amount,
+          currency: payload.currency,
+          status: 'FAILED',
+        }),
+      );
+
+      throw new RpcException({
+        status: 'error',
+        message,
+        felexeiTransactionId,
+        merchantOrderId: payload.orderId,
+      });
+    }
   }
 
   async statusCheck(body: any) {
+    const felexeiTransactionId = String(
+      body?.felexeiTransactionId ?? '',
+    ).trim();
+    if (!felexeiTransactionId) {
+      throw new RpcException({
+        status: 'error',
+        message: 'felexeiTransactionId is required',
+      });
+    }
+
+    const txn = await this.transactionRepo.findOne({
+      where: { felexeiTransactionId },
+    });
+    if (!txn) {
+      throw new RpcException({
+        status: 'error',
+        message: 'Transaction not found for felexeiTransactionId',
+      });
+    }
+
     const apiUrl = this.readEnv('JIOPAY_STATUS_API_URL');
     const baseUrl =
       this.readEnv('JIOPAY_BASE_URL') ?? 'https://uat.jiopay.co.in/tsp/pg/api';
     const merchantId =
+      body?.vendorMerchantId?.trim?.() ??
       body?.merchantID?.trim?.() ??
-      body?.merchantId?.trim?.() ??
       this.readEnv('JIOPAY_MERCHANT_ID');
     const secretKey =
       body?.vendorAccessKey?.trim?.() ?? this.readEnv('JIOPAY_SECRET_KEY');
 
-    // No status API configured → mock success (local/dev).
-    if (!apiUrl) {
-      return 'success';
+    if (!apiUrl && !this.readEnv('JIOPAY_BASE_URL')) {
+      return {
+        success: true,
+        status: txn.status || 'INITIATED',
+        code: '00',
+        message: 'Status fetched successfully',
+        data: {
+          felexeiTransactionId: txn.felexeiTransactionId,
+          merchantOrderId: txn.orderId,
+          amount: Number(txn.amount),
+          currency: txn.currency,
+          txnStatus: txn.status,
+        },
+      };
     }
 
     if (!merchantId || !secretKey) {
@@ -100,15 +182,18 @@ export class JioPaymentServiceService {
       });
     }
 
+    // Merchant sends only Felexei ID; backend resolves JioPay refs from DB.
+    const merchantTxnNo = txn.merchantRefNo;
+    const originalTxnNo = (txn.jioTxnId ?? txn.merchantRefNo).trim();
+    const amount = Number(txn.amount).toFixed(2);
+
     const requestBody = {
       merchantID: trimmedMerchantId,
       aggregatorID: body?.aggregatorID?.trim?.(),
-      merchantTxnNo: body?.merchantTxnNo?.trim?.(),
-      originalTxnNo: body?.originalTxnNo?.trim?.(),
-      amount: body?.amount?.toString?.().trim(),
-      transactionType: body?.transactionType?.trim?.(),
-      addlParam1: body?.addlParam1?.trim?.(),
-      addlParam2: body?.addlParam2?.trim?.(),
+      merchantTxnNo,
+      originalTxnNo,
+      amount,
+      transactionType: 'STATUS',
     };
 
     const { sortedEntries, secureHash } = this.generateSecureHash(
@@ -122,6 +207,9 @@ export class JioPaymentServiceService {
         ...sortedEntries,
         ['secureHash', secureHash],
       ]).toString();
+      this.logger.log(
+        `JioPay status POST ${resolvedUrl} merchantID=${trimmedMerchantId} merchantTxnNo=${merchantTxnNo} originalTxnNo=${originalTxnNo} felexeiTransactionId=${felexeiTransactionId}`,
+      );
       response = await axios.post(resolvedUrl, urlEncodedData, {
         timeout: 60000,
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -142,7 +230,10 @@ export class JioPaymentServiceService {
       txnStatus?: string;
       txnResponseCode?: string | number;
       txnRespDescription?: string;
+      txnID?: string;
     };
+    this.logger.log(`JioPay status raw response: ${JSON.stringify(data)}`);
+
     const responseCode = data?.responseCode?.toString?.().trim();
     const txnResponseCode = data?.txnResponseCode?.toString?.().trim();
     const txnStatus = data?.txnStatus?.toString?.().trim();
@@ -150,17 +241,180 @@ export class JioPaymentServiceService {
     const txnCodeOk = !txnResponseCode || txnResponseCode === '000';
     const txnStatusOk = !txnStatus || txnStatus === 'SUC';
 
+    if (data?.txnID) {
+      txn.jioTxnId = String(data.txnID).trim();
+    }
+
     if (!responseOk || !txnCodeOk || !txnStatusOk) {
+      const message =
+        data?.txnRespDescription ??
+        data?.respDescription ??
+        'JioPay status check failed';
+      if (txnStatus && txnStatus !== 'SUC') {
+        txn.status =
+          txnStatus === 'FAIL' || txnStatus === 'FAL' ? 'FAILED' : txnStatus;
+        await this.transactionRepo.save(txn);
+      }
       throw new RpcException({
         status: 'error',
-        message:
-          data?.txnRespDescription ??
-          data?.respDescription ??
-          'JioPay status check failed',
-        vendorResponse: data,
+        message,
+        felexeiTransactionId: txn.felexeiTransactionId,
       });
     }
-    return data;
+
+    txn.status = 'SUCCESS';
+    await this.transactionRepo.save(txn);
+
+    return {
+      success: true,
+      status: 'SUCCESS',
+      code: '00',
+      message: data?.respDescription ?? 'Status fetched successfully',
+      data: {
+        felexeiTransactionId: txn.felexeiTransactionId,
+        merchantOrderId: txn.orderId,
+        amount: Number(amount),
+        currency: txn.currency,
+        txnStatus: txnStatus || 'SUC',
+      },
+    };
+  }
+
+  async initiateRefund(body: any) {
+    const felexeiTransactionId = String(
+      body?.felexeiTransactionId ?? body?.txnId ?? body?.originalTxnNo ?? '',
+    ).trim();
+    if (!felexeiTransactionId) {
+      throw new RpcException({
+        status: 'error',
+        message: 'felexeiTransactionId is required',
+      });
+    }
+
+    const txn = await this.transactionRepo.findOne({
+      where: { felexeiTransactionId },
+    });
+    if (!txn) {
+      throw new RpcException({
+        status: 'error',
+        message: 'Transaction not found for felexeiTransactionId',
+      });
+    }
+
+    const refundApiUrl = this.readEnv('JIOPAY_REFUND_API_URL');
+    const statusApiUrl = this.readEnv('JIOPAY_STATUS_API_URL');
+    const baseUrl =
+      this.readEnv('JIOPAY_BASE_URL') ?? 'https://uat.jiopay.co.in/tsp/pg/api';
+    const merchantId =
+      body?.vendorMerchantId?.trim?.() ??
+      body?.merchantID?.trim?.() ??
+      this.readEnv('JIOPAY_MERCHANT_ID');
+    const secretKey =
+      body?.vendorAccessKey?.trim?.() ?? this.readEnv('JIOPAY_SECRET_KEY');
+
+    const amount =
+      body?.amount !== undefined && body?.amount !== null
+        ? Number(body.amount).toFixed(2)
+        : Number(txn.amount).toFixed(2);
+    const originalTxnNo = (txn.jioTxnId ?? txn.merchantRefNo).trim();
+
+    if (!refundApiUrl && !statusApiUrl && !this.readEnv('JIOPAY_BASE_URL')) {
+      const refundId = this.generateRefundId();
+      return {
+        success: true,
+        status: 'INITIATED',
+        code: '00',
+        message: 'Refund initiated successfully',
+        data: {
+          felexeiTransactionId: txn.felexeiTransactionId,
+          merchantOrderId: txn.orderId,
+          refundId,
+          amount: Number(amount),
+        },
+      };
+    }
+
+    if (!merchantId || !secretKey) {
+      throw new RpcException({
+        status: 'error',
+        message: 'JioPay merchant credentials missing',
+      });
+    }
+
+    const resolvedUrl =
+      refundApiUrl ??
+      statusApiUrl ??
+      (baseUrl.endsWith('/command') ? baseUrl : `${baseUrl}/command`);
+    const trimmedMerchantId = merchantId.trim();
+    const trimmedSecretKey = secretKey.trim();
+    if (trimmedSecretKey.length < 20) {
+      throw new RpcException({
+        status: 'error',
+        message: `Invalid JioPay secret key length: ${trimmedSecretKey.length}`,
+      });
+    }
+
+    const refundId = this.generateRefundId();
+    const requestBody = {
+      merchantID: trimmedMerchantId,
+      merchantTxnNo: refundId,
+      originalTxnNo,
+      amount,
+      transactionType: 'REFUND',
+      aggregatorID: body?.aggregatorID?.trim?.(),
+    };
+
+    const { sortedEntries, secureHash } = this.generateSecureHash(
+      requestBody,
+      trimmedSecretKey,
+    );
+
+    let response;
+    try {
+      const urlEncodedData = new URLSearchParams([
+        ...sortedEntries,
+        ['secureHash', secureHash],
+      ]).toString();
+      this.logger.log(
+        `JioPay refund POST ${resolvedUrl} merchantID=${trimmedMerchantId} originalTxnNo=${originalTxnNo} refundId=${refundId} felexeiTransactionId=${felexeiTransactionId}`,
+      );
+      response = await axios.post(resolvedUrl, urlEncodedData, {
+        timeout: 60000,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      });
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.code === 'ECONNABORTED') {
+        throw new RpcException({
+          status: 'error',
+          message: 'JioPay API timeout - server not responding',
+        });
+      }
+      throw error;
+    }
+
+    this.logger.log(
+      `JioPay refund raw response: ${JSON.stringify(response.data)}`,
+    );
+
+    return {
+      success: true,
+      status: 'INITIATED',
+      code: '00',
+      message: 'Refund initiated successfully',
+      data: {
+        felexeiTransactionId: txn.felexeiTransactionId,
+        merchantOrderId: txn.orderId,
+        refundId,
+        amount: Number(amount),
+      },
+    };
+  }
+
+  private generateRefundId(): string {
+    const now = new Date();
+    const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+    const rand = String(randomInt(0, 1_000_000_0000)).padStart(10, '0');
+    return `REF${ymd}${rand}`;
   }
 
   /** Empty .env values (e.g. JIOPAY_QR_API_URL=) must be treated as unset. */
@@ -189,8 +443,6 @@ export class JioPaymentServiceService {
     const secretKey =
       payload.vendorAccessKey ?? this.readEnv('JIOPAY_SECRET_KEY');
 
-    // No QR endpoint configured → mock (local/dev). Payload vendor creds alone
-    // must not force a call to a relative path like "/generateQR".
     if (!apiUrl && !qrApiUrl) {
       this.logger.warn(
         'JIOPAY_QR_API_URL not set – returning mock QR string',
@@ -291,15 +543,25 @@ export class JioPaymentServiceService {
     }
 
     const data = response.data as {
-      respHeader?: { returnCode?: number; desc?: string };
+      respHeader?: {
+        returnCode?: number;
+        desc?: string;
+        upiRespDesc?: string;
+      };
       respBody?: { upiQR?: string; bharatQR?: string };
     };
     this.logger.log(`JioPay raw response: ${JSON.stringify(response.data)}`);
     if (data?.respHeader?.returnCode !== 200) {
+      const vendorMessage =
+        data?.respHeader?.upiRespDesc ??
+        data?.respHeader?.desc ??
+        'QR generation failed';
+      this.logger.warn(
+        `JioPay QR rejected returnCode=${data?.respHeader?.returnCode} message=${vendorMessage}`,
+      );
       throw new RpcException({
         status: 'error',
-        message: data?.respHeader?.desc ?? 'QR generation failed',
-        vendorResponse: response.data,
+        message: vendorMessage,
       });
     }
 
@@ -309,10 +571,16 @@ export class JioPaymentServiceService {
         : data?.respBody?.upiQR;
 
     if (!qrString) {
+      const vendorMessage =
+        data?.respHeader?.upiRespDesc ??
+        data?.respHeader?.desc ??
+        `No ${requestType} generated`;
+      this.logger.warn(
+        `JioPay QR empty string for ${requestType}: ${vendorMessage}`,
+      );
       throw new RpcException({
         status: 'error',
-        message: `No ${requestType} generated`,
-        vendorResponse: response.data,
+        message: vendorMessage,
       });
     }
 
@@ -351,6 +619,26 @@ export class JioPaymentServiceService {
     return 'UPIQR';
   }
 
+  private extractErrorMessage(error: unknown, fallback: string): string {
+    if (error instanceof RpcException) {
+      const payload = error.getError();
+      if (typeof payload === 'string' && payload.trim()) {
+        return payload;
+      }
+      if (
+        payload &&
+        typeof payload === 'object' &&
+        typeof (payload as { message?: unknown }).message === 'string'
+      ) {
+        return (payload as { message: string }).message;
+      }
+    }
+    if (error instanceof Error && error.message.trim()) {
+      return error.message;
+    }
+    return fallback;
+  }
+
   async saveCallback(
     idempotencyKey: string,
     payload: Record<string, unknown>,
@@ -363,6 +651,29 @@ export class JioPaymentServiceService {
     }
     const record = this.callbackRepo.create({ idempotencyKey, payload });
     await this.callbackRepo.save(record);
+
+    const merchantTxnNo = String(
+      payload.merchantTxnNo ?? payload.merchantRefNo ?? '',
+    ).trim();
+    const jioTxnId = String(payload.txnID ?? payload.txnId ?? '').trim();
+    const responseCode = String(payload.responseCode ?? '').trim();
+
+    if (merchantTxnNo) {
+      const txn = await this.transactionRepo.findOne({
+        where: [
+          { felexeiTransactionId: merchantTxnNo },
+          { merchantRefNo: merchantTxnNo },
+        ],
+      });
+      if (txn) {
+        if (jioTxnId) {
+          txn.jioTxnId = jioTxnId;
+        }
+        txn.status = responseCode === '0000' ? 'SUCCESS' : 'FAILED';
+        await this.transactionRepo.save(txn);
+      }
+    }
+
     return { status: 'saved' };
   }
 }
