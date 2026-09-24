@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "felexei-payment-hub-jiopay-uat",
     "name": "Felexei Payment Hub – JioPay UAT",
-    "description": "Full API collection for Felexei Payment Hub (JioPay QR, status-check, refund, onboarding, auth, callbacks).\n\n**Start services before testing:**\n1. `nest start felexei-merchant-onboarding --watch`\n2. `nest start auth-service --watch`\n3. `nest start jio-payment-service --watch`\n4. `npm run start:dev` (gateway on :3000)\n\n**Happy path:** Health → Create merchant → Set JioPay credentials → Auth token → Generate QR → Status check → Refund.\n\nCollection scripts auto-save `merchantId`, `accessKey`, `accessToken`, and `felexeiTransactionId` from responses.",
+    "description": "Full API collection for Felexei Payment Hub (JioPay QR, Initiate Sale, status-check, refund, onboarding, auth, callbacks).\n\n**Start services before testing:**\n1. `nest start felexei-merchant-onboarding --watch`\n2. `nest start auth-service --watch`\n3. `nest start jio-payment-service --watch`\n4. `npm run start:dev` (gateway on :3000)\n\n**Happy paths:**\n- QR: Health → Create merchant → Set JioPay credentials → Auth token → Generate QR → Status check → Refund\n- Checkout: Auth token → Initiate Sale (hosted / direct UPI / direct CARD) → redirect to `redirectURI` → Status check with `felexeiTransactionId`\n\nCollection scripts auto-save `merchantId`, `accessKey`, `accessToken`, `felexeiTransactionId`, `redirectURI`, and `tranCtx` from responses.\n\n`orderId` / `saleOrderId` are merchant-generated — set a new value for each payment call.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -13,7 +13,12 @@
     { "key": "accessToken", "value": "" },
     { "key": "felexeiTransactionId", "value": "" },
     { "key": "orderId", "value": "ORDER-0001" },
+    { "key": "saleOrderId", "value": "SALE-ORDER-0001" },
     { "key": "amount", "value": "100.00" },
+    { "key": "returnURL", "value": "https://merchant.example.com/jiopay/return" },
+    { "key": "customerUPIAlias", "value": "test@okhdfcbank" },
+    { "key": "redirectURI", "value": "" },
+    { "key": "tranCtx", "value": "" },
     { "key": "jiopayMerchantId", "value": "JP2001100061034" },
     { "key": "jiopaySecretKey", "value": "REPLACE_WITH_JIOPAY_SECRET_FROM_ENV" },
     { "key": "callbackSignature", "value": "REPLACE_WITH_HMAC_SHA256_HEX_OF_BODY" }
@@ -312,16 +317,6 @@
           "name": "Generate QR",
           "event": [
             {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const stamp = Date.now().toString().slice(-8);",
-                  "pm.collectionVariables.set('orderId', 'ORDER-' + stamp);"
-                ]
-              }
-            },
-            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
@@ -332,9 +327,6 @@
                   "if (txnId) {",
                   "  pm.collectionVariables.set('felexeiTransactionId', txnId);",
                   "  console.log('Saved felexeiTransactionId:', txnId);",
-                  "}",
-                  "if (data.merchantOrderId) {",
-                  "  pm.collectionVariables.set('orderId', data.merchantOrderId);",
                   "}",
                   "pm.test('QR generated', function () {",
                   "  pm.response.to.be.success;",
@@ -359,7 +351,7 @@
               "raw": "{\n  \"merchantId\": \"{{merchantId}}\",\n  \"orderId\": \"{{orderId}}\",\n  \"amount\": {{amount}},\n  \"currency\": \"INR\",\n  \"productCode\": \"UPI_QR\",\n  \"payOpt\": \"UPIQR\",\n  \"customerName\": \"Test Customer\",\n  \"customerEmail\": \"test@example.com\",\n  \"customerMobile\": \"9876543210\"\n}"
             },
             "url": "{{baseUrl}}/generate-qr/qr",
-            "description": "Live JioPay `/generateQR` via hub → jio-payment-service.\n\nPre-request sets a unique `orderId`. Response saves `felexeiTransactionId` (FEL...) for status/refund.\n\nUse `payOpt`: `UPIQR` or `BharatQR` / `bharat`."
+            "description": "Live JioPay `/generateQR` via hub → jio-payment-service.\n\n`orderId` is merchant-generated (set collection var yourself each call). Response saves `felexeiTransactionId` (FEL...) for status/refund.\n\nUse `payOpt`: `UPIQR` or `BharatQR` / `bharat`."
           },
           "response": []
         },
@@ -386,7 +378,174 @@
       ]
     },
     {
-      "name": "5. Refund",
+      "name": "5. Initiate Sale (Checkout)",
+      "description": "JioPay `/v2/initiateSale` via hub `POST /v1/api/initiate-sale`.\n\n- `payType=0` → Hosted Checkout (redirect to `redirectURI`)\n- `payType=1` → Direct checkout (CARD / UPI / NB / WALLET)\n- Set a fresh `saleOrderId` each call (merchant-generated, unique)\n- `returnURL` max 64 characters\n- Success from JioPay = `responseCode` R1000 (mapped to hub `success: true`)",
+      "item": [
+        {
+          "name": "Initiate Sale – Hosted Checkout (payType=0)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "const data = json.data || {};",
+                  "if (data.felexeiTransactionId) {",
+                  "  pm.collectionVariables.set('felexeiTransactionId', data.felexeiTransactionId);",
+                  "  console.log('Saved felexeiTransactionId:', data.felexeiTransactionId);",
+                  "}",
+                  "if (data.redirectURI) {",
+                  "  pm.collectionVariables.set('redirectURI', data.redirectURI);",
+                  "}",
+                  "if (data.tranCtx) {",
+                  "  pm.collectionVariables.set('tranCtx', data.tranCtx);",
+                  "}",
+                  "pm.test('Initiate sale hosted succeeded', function () {",
+                  "  pm.response.to.be.success;",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(data.felexeiTransactionId).to.be.a('string').and.not.empty;",
+                  "  pm.expect(data.redirectURI).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantId\": \"{{merchantId}}\",\n  \"orderId\": \"{{saleOrderId}}\",\n  \"amount\": {{amount}},\n  \"productCode\": \"UPI_QR\",\n  \"payType\": \"0\",\n  \"currencyCode\": \"356\",\n  \"transactionType\": \"SALE\",\n  \"customerEmailID\": \"test@example.com\",\n  \"customerMobileNo\": \"9876543210\",\n  \"customerName\": \"Test Customer\",\n  \"returnURL\": \"{{returnURL}}\"\n}"
+            },
+            "url": "{{baseUrl}}/initiate-sale",
+            "description": "Hosted checkout (`payType=0`).\n\nOn success, open `data.redirectURI` in the browser (pass `tranCtx` as JioPay docs require).\n\nHub → jio-payment-service → `POST {{JIOPAY_INITIATE_SALE_URL}}` with JSON + HMAC `secureHash`."
+          },
+          "response": []
+        },
+        {
+          "name": "Initiate Sale – Direct UPI (payType=1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "const data = json.data || {};",
+                  "if (data.felexeiTransactionId) {",
+                  "  pm.collectionVariables.set('felexeiTransactionId', data.felexeiTransactionId);",
+                  "}",
+                  "if (data.redirectURI) {",
+                  "  pm.collectionVariables.set('redirectURI', data.redirectURI);",
+                  "}",
+                  "if (data.tranCtx) {",
+                  "  pm.collectionVariables.set('tranCtx', data.tranCtx);",
+                  "}",
+                  "pm.test('Initiate sale direct UPI succeeded', function () {",
+                  "  pm.response.to.be.success;",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(data.felexeiTransactionId).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantId\": \"{{merchantId}}\",\n  \"orderId\": \"{{saleOrderId}}\",\n  \"amount\": {{amount}},\n  \"productCode\": \"UPI_QR\",\n  \"payType\": \"1\",\n  \"paymentMode\": \"UPI\",\n  \"customerUPIAlias\": \"{{customerUPIAlias}}\",\n  \"currencyCode\": \"356\",\n  \"transactionType\": \"SALE\",\n  \"customerEmailID\": \"test@example.com\",\n  \"customerMobileNo\": \"9876543210\",\n  \"customerName\": \"Test Customer\",\n  \"returnURL\": \"{{returnURL}}\"\n}"
+            },
+            "url": "{{baseUrl}}/initiate-sale",
+            "description": "Direct checkout with UPI.\n\n`customerUPIAlias` is mandatory when `paymentMode=UPI`.\n\nIf `showOTPCapturePage=Y`, use `generateOTPURI` / `verifyOTPURI` / `authorizeURI` from the response."
+          },
+          "response": []
+        },
+        {
+          "name": "Initiate Sale – Direct CARD (payType=1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "const data = json.data || {};",
+                  "if (data.felexeiTransactionId) {",
+                  "  pm.collectionVariables.set('felexeiTransactionId', data.felexeiTransactionId);",
+                  "}",
+                  "if (data.redirectURI) {",
+                  "  pm.collectionVariables.set('redirectURI', data.redirectURI);",
+                  "}",
+                  "if (data.tranCtx) {",
+                  "  pm.collectionVariables.set('tranCtx', data.tranCtx);",
+                  "}",
+                  "pm.test('Initiate sale direct CARD response received', function () {",
+                  "  pm.expect([200, 201, 400, 502]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantId\": \"{{merchantId}}\",\n  \"orderId\": \"{{saleOrderId}}\",\n  \"amount\": {{amount}},\n  \"productCode\": \"UPI_QR\",\n  \"payType\": \"1\",\n  \"paymentMode\": \"CARD\",\n  \"paymentOptionCodes\": \"CC\",\n  \"cardNo\": \"REPLACE_TEST_CARD\",\n  \"cardExpiry\": \"202812\",\n  \"nameOnCard\": \"Test Customer\",\n  \"cvv\": \"123\",\n  \"currencyCode\": \"356\",\n  \"transactionType\": \"SALE\",\n  \"customerEmailID\": \"test@example.com\",\n  \"customerMobileNo\": \"9876543210\",\n  \"customerName\": \"Test Customer\",\n  \"returnURL\": \"{{returnURL}}\"\n}"
+            },
+            "url": "{{baseUrl}}/initiate-sale",
+            "description": "Direct CARD checkout.\n\nMandatory when `payType=1` and `paymentMode=CARD`: `cardNo`, `cardExpiry` (YYYYMM), `nameOnCard`, `cvv`.\n\nUse JioPay UAT test cards only — never real PANs in shared collections."
+          },
+          "response": []
+        },
+        {
+          "name": "Status check (after Initiate Sale)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantId\": \"{{merchantId}}\",\n  \"productCode\": \"UPI_QR\",\n  \"felexeiTransactionId\": \"{{felexeiTransactionId}}\"\n}"
+            },
+            "url": "{{baseUrl}}/generate-qr/status-check",
+            "description": "Same status API as QR. Pass `felexeiTransactionId` saved from Initiate Sale. Backend resolves JioPay refs from DB."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "6. Refund",
       "item": [
         {
           "name": "Initiate refund",
@@ -411,7 +570,7 @@
       ]
     },
     {
-      "name": "6. Callbacks (webhooks)",
+      "name": "7. Callbacks (webhooks)",
       "item": [
         {
           "name": "JioPay callback (/jiopay-callback)",

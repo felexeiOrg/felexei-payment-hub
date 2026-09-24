@@ -5,7 +5,7 @@ import axios from 'axios';
 import axiosRetry from 'axios-retry';
 import { createHmac, randomInt } from 'crypto';
 import { Repository } from 'typeorm';
-import { VendorGenerateQrRequestDto } from '@felexei/lib-contracts';
+import { VendorGenerateQrRequestDto, VendorInitiateSaleRequestDto } from '@felexei/lib-contracts';
 import { RpcException } from '@nestjs/microservices';
 import { JiopayTransaction } from './entities/jiopay-transaction.entity';
 import { JiopayCallback } from './entities/jiopay-callback.entity';
@@ -595,14 +595,16 @@ export class JioPaymentServiceService {
     valueString: string;
     secureHash: string;
   } {
+    // JioPay docs / JS sample use lexicographic (ASCII) key sort — NOT localeCompare.
+    // localeCompare can reorder keys like paymentMode vs payType and break the hash.
     const sortedEntries: Array<[string, string]> = Object.entries(params)
       .filter(([, value]) => value !== undefined && value !== null)
       .map(([key, value]) => [key, String(value)] as [string, string])
-      .sort(([a], [b]) => a.localeCompare(b));
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 
     const valueString = sortedEntries.map(([, value]) => value).join('');
     const secureHash = createHmac('sha256', secretKey)
-      .update(valueString)
+      .update(valueString, 'utf8')
       .digest('hex');
 
     return { sortedEntries, valueString, secureHash };
@@ -637,6 +639,388 @@ export class JioPaymentServiceService {
       return error.message;
     }
     return fallback;
+  }
+
+  async initiateSale(payload: VendorInitiateSaleRequestDto) {
+    const orderId = String(payload.orderId ?? '').trim();
+    if (!orderId) {
+      throw new RpcException({
+        status: 'error',
+        message: 'Order ID is required',
+      });
+    }
+    if (!payload.returnURL?.trim()) {
+      throw new RpcException({
+        status: 'error',
+        message: 'returnURL is required',
+      });
+    }
+    if (payload.returnURL.trim().length > 64) {
+      throw new RpcException({
+        status: 'error',
+        message: 'returnURL must be at most 64 characters',
+      });
+    }
+    if (payload.amount === undefined || payload.amount === null) {
+      throw new RpcException({
+        status: 'error',
+        message: 'amount is required',
+      });
+    }
+
+    const payType = String(payload.payType ?? '1').trim() || '1';
+    const paymentMode = payload.paymentMode?.trim()?.toUpperCase();
+    const transactionType =
+      String(payload.transactionType ?? 'SALE').trim().toUpperCase() || 'SALE';
+
+    if (payType === '1') {
+      if (!paymentMode) {
+        throw new RpcException({
+          status: 'error',
+          message: 'paymentMode is required when payType is 1 (Direct)',
+        });
+      }
+      if (paymentMode === 'CARD') {
+        if (
+          !payload.cardNo?.trim() ||
+          !payload.cardExpiry?.trim() ||
+          !payload.nameOnCard?.trim() ||
+          !payload.cvv?.trim()
+        ) {
+          throw new RpcException({
+            status: 'error',
+            message:
+              'cardNo, cardExpiry, nameOnCard and cvv are required for CARD direct checkout',
+          });
+        }
+      }
+      if (paymentMode === 'UPI' && !payload.customerUPIAlias?.trim()) {
+        throw new RpcException({
+          status: 'error',
+          message: 'customerUPIAlias is required when paymentMode is UPI',
+        });
+      }
+    }
+
+    // merchantTxnNo max 20 on Initiate Sale — FEL + YYYYMMDD + 9 digits = 20.
+    const felexeiTransactionId = (
+      payload.felexeiTransactionId ?? this.generateSaleTxnId()
+    ).trim();
+    if (felexeiTransactionId.length > 20) {
+      throw new RpcException({
+        status: 'error',
+        message: 'merchantTxnNo / felexeiTransactionId must be at most 20 characters',
+      });
+    }
+
+    const existingOrder = await this.transactionRepo.findOne({
+      where: { orderId },
+    });
+    if (existingOrder) {
+      throw new RpcException({
+        status: 'error',
+        message: 'Duplicate order ID',
+      });
+    }
+    const existingTxn = await this.transactionRepo.findOne({
+      where: { felexeiTransactionId },
+    });
+    if (existingTxn) {
+      throw new RpcException({
+        status: 'error',
+        message: 'Duplicate felexeiTransactionId',
+      });
+    }
+
+    try {
+      const vendorResult = await this.callInitiateSaleApi({
+        ...payload,
+        orderId,
+        felexeiTransactionId,
+        payType,
+        paymentMode,
+        transactionType,
+      });
+
+      await this.transactionRepo.save(
+        this.transactionRepo.create({
+          transactionId: felexeiTransactionId,
+          felexeiTransactionId,
+          merchantRefNo: felexeiTransactionId,
+          externalClientId: orderId,
+          merchantId: payload.merchantId,
+          orderId,
+          amount: payload.amount,
+          currency: payload.currencyCode ?? '356',
+          status: 'INITIATED',
+          raw: {
+            flow: 'initiate_sale',
+            payType,
+            paymentMode,
+            responseCode: vendorResult.responseCode,
+            redirectURI: vendorResult.redirectURI,
+            tranCtx: vendorResult.tranCtx,
+            showOTPCapturePage: vendorResult.showOTPCapturePage,
+          },
+        }),
+      );
+
+      return {
+        felexeiTransactionId,
+        merchantTxnNo: felexeiTransactionId,
+        merchantOrderId: orderId,
+        payType,
+        paymentMode,
+        amount: Number(Number(payload.amount).toFixed(2)),
+        currencyCode: String(payload.currencyCode ?? '356'),
+        redirectURI: vendorResult.redirectURI,
+        tranCtx: vendorResult.tranCtx,
+        showOTPCapturePage: vendorResult.showOTPCapturePage,
+        generateOTPURI: vendorResult.generateOTPURI,
+        verifyOTPURI: vendorResult.verifyOTPURI,
+        authorizeURI: vendorResult.authorizeURI,
+        status: 'INITIATED',
+      };
+    } catch (error) {
+      const message = this.extractErrorMessage(
+        error,
+        'Initiate sale failed',
+      );
+      await this.transactionRepo.save(
+        this.transactionRepo.create({
+          transactionId: felexeiTransactionId,
+          felexeiTransactionId,
+          merchantRefNo: felexeiTransactionId,
+          externalClientId: orderId,
+          merchantId: payload.merchantId,
+          orderId,
+          amount: payload.amount,
+          currency: payload.currencyCode ?? '356',
+          status: 'FAILED',
+          raw: { flow: 'initiate_sale', payType, paymentMode },
+        }),
+      );
+      throw new RpcException({
+        status: 'error',
+        message,
+        felexeiTransactionId,
+        merchantOrderId: orderId,
+      });
+    }
+  }
+
+  private async callInitiateSaleApi(
+    payload: VendorInitiateSaleRequestDto & {
+      felexeiTransactionId: string;
+      payType: string;
+      paymentMode?: string;
+      transactionType: string;
+    },
+  ): Promise<{
+    responseCode?: string;
+    redirectURI?: string;
+    tranCtx?: string;
+    showOTPCapturePage?: string;
+    generateOTPURI?: string;
+    verifyOTPURI?: string;
+    authorizeURI?: string;
+  }> {
+    const apiUrl = this.readEnv('JIOPAY_INITIATE_SALE_URL');
+    const baseUrl =
+      this.readEnv('JIOPAY_BASE_URL') ?? 'https://uat.jiopay.co.in/tsp/pg/api';
+    const merchantId =
+      payload.vendorMerchantId ??
+      this.readEnv('JIOPAY_MERCHANT_ID');
+    const secretKey =
+      payload.vendorAccessKey ?? this.readEnv('JIOPAY_SECRET_KEY');
+
+    if (!apiUrl && !this.readEnv('JIOPAY_BASE_URL')) {
+      this.logger.warn(
+        'JIOPAY_INITIATE_SALE_URL / JIOPAY_BASE_URL not set – returning mock initiate sale',
+      );
+      return {
+        responseCode: 'R1000',
+        redirectURI: `https://example.local/mock-checkout?txn=${payload.felexeiTransactionId}`,
+        tranCtx: `MOCK-${payload.felexeiTransactionId}`,
+        showOTPCapturePage: 'N',
+      };
+    }
+
+    if (!merchantId || !secretKey) {
+      throw new RpcException({
+        status: 'error',
+        message: 'JioPay merchant credentials missing',
+      });
+    }
+
+    const trimmedSecretKey = secretKey.trim();
+    if (trimmedSecretKey.length < 20) {
+      throw new RpcException({
+        status: 'error',
+        message: `Invalid JioPay secret key length: ${trimmedSecretKey.length}`,
+      });
+    }
+
+    const resolvedUrl =
+      apiUrl ??
+      (baseUrl.includes('/v2/initiateSale')
+        ? baseUrl
+        : `${baseUrl.replace(/\/$/, '')}/v2/initiateSale`);
+
+    if (!/^https?:\/\//i.test(resolvedUrl)) {
+      throw new RpcException({
+        status: 'error',
+        message: `Invalid JioPay Initiate Sale URL: ${resolvedUrl}`,
+      });
+    }
+
+    const txnDate =
+      payload.txnDate?.trim() || this.formatTxnDate(new Date());
+    const body: Record<string, string | undefined | null> = {
+      merchantId: merchantId.trim(),
+      merchantTxnNo: payload.felexeiTransactionId,
+      amount: Number(payload.amount).toFixed(2),
+      currencyCode: (payload.currencyCode ?? '356').trim() || '356',
+      payType: payload.payType,
+      customerEmailID: (
+        payload.customerEmailID ||
+        payload.customerEmail ||
+        'guest@jiopay.com'
+      ).trim(),
+      transactionType: payload.transactionType,
+      returnURL: payload.returnURL.trim(),
+      txnDate,
+      aggregatorID: payload.aggregatorID?.trim(),
+      paymentMode: payload.paymentMode?.trim(),
+      paymentOptionCodes: payload.paymentOptionCodes?.trim(),
+      customerUPIAlias: payload.customerUPIAlias?.trim(),
+      customerMobileNo: (
+        payload.customerMobileNo ||
+        payload.customerMobile
+      )?.trim(),
+      customerName: payload.customerName?.trim(),
+      customerID: payload.customerID?.trim(),
+      cardNo: payload.cardNo?.trim(),
+      cardExpiry: payload.cardExpiry?.trim(),
+      nameOnCard: payload.nameOnCard?.trim(),
+      cvv: payload.cvv?.trim(),
+    };
+
+    const { sortedEntries, secureHash } = this.generateSecureHash(
+      body,
+      trimmedSecretKey,
+    );
+    const requestJson = Object.fromEntries([
+      ...sortedEntries,
+      ['secureHash', secureHash],
+    ]);
+
+    this.logger.log(
+      `=== JIOPAY INITIATE SALE START === url=${resolvedUrl} merchantTxnNo=${payload.felexeiTransactionId} payType=${payload.payType} paymentMode=${payload.paymentMode ?? '-'}`,
+    );
+    this.logger.log(
+      `JioPay initiateSale REQUEST: ${JSON.stringify({
+        ...requestJson,
+        // keep hash for vendor troubleshooting; never log secret key
+      })}`,
+    );
+
+    let response;
+    try {
+      response = await axios.post(resolvedUrl, requestJson, {
+        timeout: 60000,
+        headers: {
+          accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+      });
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.code === 'ECONNABORTED') {
+        throw new RpcException({
+          status: 'error',
+          message: 'JioPay API timeout - server not responding',
+        });
+      }
+      if (axios.isAxiosError(error) && error.response?.data) {
+        this.logger.warn(
+          `JioPay initiateSale HTTP error: ${JSON.stringify(error.response.data)}`,
+        );
+        const errData = error.response.data as {
+          responseCode?: string;
+          responseDescription?: string;
+          respDescription?: string;
+          message?: string;
+        };
+        throw new RpcException({
+          status: 'error',
+          message:
+            errData.responseDescription ??
+            errData.respDescription ??
+            errData.message ??
+            `JioPay initiateSale failed (${error.response.status})`,
+        });
+      }
+      throw error;
+    }
+
+    const data = response.data as {
+      responseCode?: string;
+      responseDescription?: string;
+      respDescription?: string;
+      message?: string;
+      redirectURI?: string;
+      tranCtx?: string;
+      showOTPCapturePage?: string;
+      generateOTPURI?: string;
+      verifyOTPURI?: string;
+      authorizeURI?: string;
+      merchantId?: string;
+    };
+    this.logger.log(
+      `JioPay initiateSale RESPONSE: ${JSON.stringify(response.data)}`,
+    );
+    this.logger.log(
+      `JioPay initiateSale responseCode=${data?.responseCode} desc=${data?.responseDescription ?? data?.respDescription ?? '-'} hasRedirect=${Boolean(data?.redirectURI)}`,
+    );
+
+    if (String(data?.responseCode ?? '').trim() !== 'R1000') {
+      throw new RpcException({
+        status: 'error',
+        message:
+          data?.responseDescription ??
+          data?.respDescription ??
+          data?.message ??
+          `Initiate sale failed (responseCode=${data?.responseCode ?? 'unknown'})`,
+      });
+    }
+
+    return {
+      responseCode: data.responseCode,
+      redirectURI: data.redirectURI,
+      tranCtx: data.tranCtx,
+      showOTPCapturePage: data.showOTPCapturePage,
+      generateOTPURI: data.generateOTPURI,
+      verifyOTPURI: data.verifyOTPURI,
+      authorizeURI: data.authorizeURI,
+    };
+  }
+
+  /** FEL + YYYYMMDD + 9 digits = 20 chars (JioPay merchantTxnNo max). */
+  private generateSaleTxnId(): string {
+    const now = new Date();
+    const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+    const rand = String(randomInt(0, 1_000_000_000)).padStart(9, '0');
+    return `FEL${ymd}${rand}`;
+  }
+
+  private formatTxnDate(date: Date): string {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    const hh = String(date.getHours()).padStart(2, '0');
+    const mm = String(date.getMinutes()).padStart(2, '0');
+    const ss = String(date.getSeconds()).padStart(2, '0');
+    return `${y}${m}${d}${hh}${mm}${ss}`;
   }
 
   async saveCallback(

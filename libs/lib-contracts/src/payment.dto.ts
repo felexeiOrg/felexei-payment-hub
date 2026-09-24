@@ -181,3 +181,149 @@ export class VendorGenerateQrResponseDto {
   felexeiTransactionId?: string;
   externalClientId?: string;
 }
+
+/** Hub HTTP request for JioPay Initiate Sale (hosted or direct checkout). */
+export class PaymentInitiateSaleRequestDto {
+  @IsOptional()
+  @IsString()
+  merchantId?: string;
+
+  @IsString()
+  orderId!: string;
+
+  @IsNumber()
+  amount!: number;
+
+  @IsOptional()
+  @IsString()
+  productCode?: string;
+
+  @IsOptional()
+  @IsString()
+  currencyCode?: string;
+
+  /** `0` = Hosted Checkout, `1` = Direct (Merchant Checkout). Default `1`. */
+  @IsOptional()
+  @IsString()
+  payType?: string;
+
+  @IsOptional()
+  @IsString()
+  customerEmailID?: string;
+
+  @IsOptional()
+  @IsString()
+  customerEmail?: string;
+
+  @IsOptional()
+  @IsString()
+  transactionType?: string;
+
+  @IsString()
+  returnURL!: string;
+
+  @IsOptional()
+  @IsString()
+  paymentMode?: string;
+
+  @IsOptional()
+  @IsString()
+  cardNo?: string;
+
+  @IsOptional()
+  @IsString()
+  cardExpiry?: string;
+
+  @IsOptional()
+  @IsString()
+  nameOnCard?: string;
+
+  @IsOptional()
+  @IsString()
+  cvv?: string;
+
+  @IsOptional()
+  @IsString()
+  customerUPIAlias?: string;
+
+  @IsOptional()
+  @IsString()
+  customerMobileNo?: string;
+
+  @IsOptional()
+  @IsString()
+  customerMobile?: string;
+
+  @IsOptional()
+  @IsString()
+  customerName?: string;
+
+  @IsOptional()
+  @IsString()
+  customerID?: string;
+
+  @IsOptional()
+  @IsString()
+  aggregatorID?: string;
+
+  @IsOptional()
+  @IsString()
+  paymentOptionCodes?: string;
+
+  @IsOptional()
+  @IsString()
+  txnDate?: string;
+}
+
+export class VendorInitiateSaleRequestDto {
+  merchantId!: string;
+  orderId!: string;
+  amount!: number;
+  vendorMerchantId?: string;
+  vendorAccessKey?: string;
+  felexeiTransactionId?: string;
+  currencyCode?: string;
+  payType?: string;
+  customerEmailID?: string;
+  customerEmail?: string;
+  transactionType?: string;
+  returnURL!: string;
+  paymentMode?: string;
+  cardNo?: string;
+  cardExpiry?: string;
+  nameOnCard?: string;
+  cvv?: string;
+  customerUPIAlias?: string;
+  customerMobileNo?: string;
+  customerMobile?: string;
+  customerName?: string;
+  customerID?: string;
+  aggregatorID?: string;
+  paymentOptionCodes?: string;
+  txnDate?: string;
+}
+
+export class PaymentInitiateSaleResponseDataDto {
+  felexeiTransactionId!: string;
+  merchantOrderId!: string;
+  merchantTxnNo!: string;
+  payType!: string;
+  redirectURI?: string;
+  tranCtx?: string;
+  showOTPCapturePage?: string;
+  generateOTPURI?: string;
+  verifyOTPURI?: string;
+  authorizeURI?: string;
+  amount!: number;
+  currencyCode!: string;
+  paymentMode?: string;
+  createdAt!: string;
+}
+
+export class PaymentInitiateSaleResponseDto {
+  success!: boolean;
+  status!: string;
+  code!: string;
+  message!: string;
+  data!: PaymentInitiateSaleResponseDataDto;
+}

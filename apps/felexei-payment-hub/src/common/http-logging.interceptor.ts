@@ -63,20 +63,21 @@ export class HttpLoggingInterceptor implements NestInterceptor {
     }
   }
 
-  private redactReplacer(_key: string, value: unknown): unknown {
-    if (
-      typeof value === 'object' &&
-      value !== null &&
-      'vendorAccessKey' in value
-    ) {
-      return { ...(value as Record<string, unknown>), vendorAccessKey: '***' };
+  private redactReplacer(key: string, value: unknown): unknown {
+    if (key === 'cvv' || key === 'cardNo' || key === 'vendorAccessKey' || key === 'accessKey') {
+      return '***';
     }
     if (
       typeof value === 'object' &&
       value !== null &&
-      'accessKey' in value
+      ('vendorAccessKey' in value || 'cvv' in value || 'cardNo' in value)
     ) {
-      return { ...(value as Record<string, unknown>), accessKey: '***' };
+      const copy = { ...(value as Record<string, unknown>) };
+      if ('vendorAccessKey' in copy) copy.vendorAccessKey = '***';
+      if ('accessKey' in copy) copy.accessKey = '***';
+      if ('cvv' in copy) copy.cvv = '***';
+      if ('cardNo' in copy) copy.cardNo = '***';
+      return copy;
     }
     return value;
   }

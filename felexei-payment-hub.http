@@ -194,6 +194,7 @@ Content-Type: application/json
 }
 
 ### 13) Generate QR (live JioPay path)
+# orderId is merchant-generated — set a new value each request; hub does not change it
 POST {{paymentHub}}/v1/api/generate-qr/qr
 Content-Type: application/json
 Authorization: Bearer {{accessToken}}
@@ -230,6 +231,45 @@ Authorization: Bearer {{accessToken}}
   "productCode": "UPI_QR",
   "felexeiTransactionId": "FELREPLACE_WITH_TXN_FROM_QR",
   "amount": "100.00"
+}
+
+### 15b) Initiate Sale – Hosted Checkout (payType=0)
+# Client should redirect browser to data.redirectURI with tranCtx as required by JioPay
+POST {{paymentHub}}/v1/api/initiate-sale
+Content-Type: application/json
+Authorization: Bearer {{accessToken}}
+
+{
+  "merchantId": "{{merchantId}}",
+  "orderId": "SALE-ORDER-0001",
+  "amount": 100,
+  "productCode": "UPI_QR",
+  "payType": "0",
+  "currencyCode": "356",
+  "transactionType": "SALE",
+  "customerEmailID": "test@example.com",
+  "customerMobileNo": "9876543210",
+  "returnURL": "https://merchant.example.com/jiopay/return"
+}
+
+### 15c) Initiate Sale – Direct UPI (payType=1)
+POST {{paymentHub}}/v1/api/initiate-sale
+Content-Type: application/json
+Authorization: Bearer {{accessToken}}
+
+{
+  "merchantId": "{{merchantId}}",
+  "orderId": "SALE-ORDER-0002",
+  "amount": 100,
+  "productCode": "UPI_QR",
+  "payType": "1",
+  "paymentMode": "UPI",
+  "customerUPIAlias": "test@okhdfcbank",
+  "currencyCode": "356",
+  "transactionType": "SALE",
+  "customerEmailID": "test@example.com",
+  "customerMobileNo": "9876543210",
+  "returnURL": "https://merchant.example.com/jiopay/return"
 }
 
 ### 16) JioPay callback (vendor -> hub webhook)

@@ -24,6 +24,11 @@ export class JioPaymentServiceController {
     return this.jioPaymentServiceService.initiateRefund(body);
   }
 
+  @MessagePattern('vendor.initiate_sale')
+  initiateSale(@Body() body: any) {
+    return this.jioPaymentServiceService.initiateSale(body);
+  }
+
   @MessagePattern('vendor.save_callback')
   saveCallback(
     @Body()
