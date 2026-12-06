@@ -1,27 +1,75 @@
 {
   "info": {
     "_postman_id": "felexei-payment-hub-jiopay-uat",
-    "name": "Felexei Payment Hub – JioPay UAT",
-    "description": "Full API collection for Felexei Payment Hub (JioPay QR, Initiate Sale, status-check, refund, onboarding, auth, callbacks).\n\n**Start services before testing:**\n1. `nest start felexei-merchant-onboarding --watch`\n2. `nest start auth-service --watch`\n3. `nest start jio-payment-service --watch`\n4. `npm run start:dev` (gateway on :3000)\n\n**Happy paths:**\n- QR: Health → Create merchant → Set JioPay credentials → Auth token → Generate QR → Status check → Refund\n- Checkout: Auth token → Initiate Sale (hosted / direct UPI / direct CARD) → redirect to `redirectURI` → Status check with `felexeiTransactionId`\n\nCollection scripts auto-save `merchantId`, `accessKey`, `accessToken`, `felexeiTransactionId`, `redirectURI`, and `tranCtx` from responses.\n\n`orderId` / `saleOrderId` are merchant-generated — set a new value for each payment call.",
+    "name": "Felexei Payment Hub \u2013 JioPay UAT",
+    "description": "Full API collection for Felexei Payment Hub (JioPay QR, Initiate Sale, status-check, refund, onboarding, auth, callbacks).\n\n**Start services before testing:**\n1. `nest start felexei-merchant-onboarding --watch`\n2. `nest start auth-service --watch`\n3. `nest start jio-payment-service --watch`\n4. `npm run start:dev` (gateway on :3000)\n\n**Happy paths:**\n- QR: Health \u2192 Create merchant \u2192 Set JioPay credentials \u2192 Auth token \u2192 Generate QR \u2192 Status check \u2192 Refund\n- Checkout: Auth token \u2192 Initiate Sale (hosted / direct UPI / direct CARD) \u2192 redirect to `redirectURI` \u2192 Status check with `felexeiTransactionId`\n\nCollection scripts auto-save `merchantId`, `accessKey`, `accessToken`, `felexeiTransactionId`, `redirectURI`, and `tranCtx` from responses.\n\n`orderId` / `saleOrderId` are merchant-generated \u2014 set a new value for each payment call.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:3000/v1/api" },
-    { "key": "merchantId", "value": "" },
-    { "key": "partnerId", "value": "" },
-    { "key": "accessKey", "value": "" },
-    { "key": "accessToken", "value": "" },
-    { "key": "felexeiTransactionId", "value": "" },
-    { "key": "orderId", "value": "ORDER-0001" },
-    { "key": "saleOrderId", "value": "SALE-ORDER-0001" },
-    { "key": "amount", "value": "100.00" },
-    { "key": "returnURL", "value": "https://merchant.example.com/jiopay/return" },
-    { "key": "customerUPIAlias", "value": "test@okhdfcbank" },
-    { "key": "redirectURI", "value": "" },
-    { "key": "tranCtx", "value": "" },
-    { "key": "jiopayMerchantId", "value": "JP2001100061034" },
-    { "key": "jiopaySecretKey", "value": "REPLACE_WITH_JIOPAY_SECRET_FROM_ENV" },
-    { "key": "callbackSignature", "value": "REPLACE_WITH_HMAC_SHA256_HEX_OF_BODY" }
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000/v1/api"
+    },
+    {
+      "key": "merchantId",
+      "value": ""
+    },
+    {
+      "key": "partnerId",
+      "value": ""
+    },
+    {
+      "key": "accessKey",
+      "value": ""
+    },
+    {
+      "key": "accessToken",
+      "value": ""
+    },
+    {
+      "key": "felexeiTransactionId",
+      "value": ""
+    },
+    {
+      "key": "orderId",
+      "value": "ORDER-0001"
+    },
+    {
+      "key": "saleOrderId",
+      "value": "SALE-ORDER-0001"
+    },
+    {
+      "key": "amount",
+      "value": "100.00"
+    },
+    {
+      "key": "returnURL",
+      "value": "https://merchant.example.com/jiopay/return"
+    },
+    {
+      "key": "customerUPIAlias",
+      "value": "test@okhdfcbank"
+    },
+    {
+      "key": "redirectURI",
+      "value": ""
+    },
+    {
+      "key": "tranCtx",
+      "value": ""
+    },
+    {
+      "key": "jiopayMerchantId",
+      "value": "JP2001100061034"
+    },
+    {
+      "key": "jiopaySecretKey",
+      "value": "REPLACE_WITH_JIOPAY_SECRET_FROM_ENV"
+    },
+    {
+      "key": "callbackSignature",
+      "value": "REPLACE_WITH_HMAC_SHA256_HEX_OF_BODY"
+    }
   ],
   "item": [
     {
@@ -58,6 +106,11 @@
                   "  pm.collectionVariables.set('merchantId', merchantId);",
                   "  console.log('Saved merchantId:', merchantId);",
                   "}",
+                  "const partnerId = data.partnerId || json.partnerId;",
+                  "if (partnerId) {",
+                  "  pm.collectionVariables.set('partnerId', partnerId);",
+                  "  console.log('Saved partnerId:', partnerId);",
+                  "}",
                   "if (accessKey) {",
                   "  pm.collectionVariables.set('accessKey', accessKey);",
                   "  console.log('Saved accessKey');",
@@ -72,7 +125,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -84,11 +140,14 @@
           "response": []
         },
         {
-          "name": "Set vendor credentials – JioPay (UAT)",
+          "name": "Set vendor credentials \u2013 JioPay (UAT)",
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -100,11 +159,14 @@
           "response": []
         },
         {
-          "name": "Set vendor credentials – Gencash",
+          "name": "Set vendor credentials \u2013 Gencash",
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -116,11 +178,14 @@
           "response": []
         },
         {
-          "name": "Update vendor priority – JioPay active",
+          "name": "Update vendor priority \u2013 JioPay active",
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -136,7 +201,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -162,7 +230,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -177,7 +248,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -192,7 +266,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -212,7 +289,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -227,7 +307,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -238,11 +321,14 @@
           "response": []
         },
         {
-          "name": "Update PG priority – switch to Gencash",
+          "name": "Update PG priority \u2013 switch to Gencash",
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -282,7 +368,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -298,7 +387,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -340,18 +432,27 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"merchantId\": \"{{merchantId}}\",\n  \"orderId\": \"{{orderId}}\",\n  \"amount\": {{amount}},\n  \"currency\": \"INR\",\n  \"productCode\": \"UPI_QR\",\n  \"payOpt\": \"UPIQR\",\n  \"customerName\": \"Test Customer\",\n  \"customerEmail\": \"test@example.com\",\n  \"customerMobile\": \"9876543210\"\n}"
             },
             "url": "{{baseUrl}}/generate-qr/qr",
-            "description": "Live JioPay `/generateQR` via hub → jio-payment-service.\n\n`orderId` is merchant-generated (set collection var yourself each call). Response saves `felexeiTransactionId` (FEL...) for status/refund.\n\nUse `payOpt`: `UPIQR` or `BharatQR` / `bharat`."
+            "description": "Live JioPay `/generateQR` via hub \u2192 jio-payment-service.\n\n`orderId` is merchant-generated (set collection var yourself each call). Response saves `felexeiTransactionId` (FEL...) for status/refund.\n\nUse `payOpt`: `UPIQR` or `BharatQR` / `bharat`."
           },
           "response": []
         },
@@ -360,11 +461,20 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -379,10 +489,10 @@
     },
     {
       "name": "5. Initiate Sale (Checkout)",
-      "description": "JioPay `/v2/initiateSale` via hub `POST /v1/api/initiate-sale`.\n\n- `payType=0` → Hosted Checkout (redirect to `redirectURI`)\n- `payType=1` → Direct checkout (CARD / UPI / NB / WALLET)\n- Set a fresh `saleOrderId` each call (merchant-generated, unique)\n- `returnURL` max 64 characters\n- Success from JioPay = `responseCode` R1000 (mapped to hub `success: true`)",
+      "description": "JioPay `/v2/initiateSale` via hub `POST /v1/api/initiate-sale`.\n\n- `payType=0` \u2192 Hosted Checkout (redirect to `redirectURI`)\n- `payType=1` \u2192 Direct checkout (CARD / UPI / NB / WALLET)\n- Set a fresh `saleOrderId` each call (merchant-generated, unique)\n- `returnURL` max 64 characters\n- Success from JioPay = `responseCode` R1000 (mapped to hub `success: true`)",
       "item": [
         {
-          "name": "Initiate Sale – Hosted Checkout (payType=0)",
+          "name": "Initiate Sale \u2013 Hosted Checkout (payType=0)",
           "event": [
             {
               "listen": "test",
@@ -414,24 +524,36 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "Accept", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"merchantId\": \"{{merchantId}}\",\n  \"orderId\": \"{{saleOrderId}}\",\n  \"amount\": {{amount}},\n  \"productCode\": \"UPI_QR\",\n  \"payType\": \"0\",\n  \"currencyCode\": \"356\",\n  \"transactionType\": \"SALE\",\n  \"customerEmailID\": \"test@example.com\",\n  \"customerMobileNo\": \"9876543210\",\n  \"customerName\": \"Test Customer\",\n  \"returnURL\": \"{{returnURL}}\"\n}"
             },
             "url": "{{baseUrl}}/initiate-sale",
-            "description": "Hosted checkout (`payType=0`).\n\nOn success, open `data.redirectURI` in the browser (pass `tranCtx` as JioPay docs require).\n\nHub → jio-payment-service → `POST {{JIOPAY_INITIATE_SALE_URL}}` with JSON + HMAC `secureHash`."
+            "description": "Hosted checkout (`payType=0`).\n\nOn success, open `data.redirectURI` in the browser (pass `tranCtx` as JioPay docs require).\n\nHub \u2192 jio-payment-service \u2192 `POST {{JIOPAY_INITIATE_SALE_URL}}` with JSON + HMAC `secureHash`."
           },
           "response": []
         },
         {
-          "name": "Initiate Sale – Direct UPI (payType=1)",
+          "name": "Initiate Sale \u2013 Direct UPI (payType=1)",
           "event": [
             {
               "listen": "test",
@@ -461,12 +583,24 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "Accept", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -478,7 +612,7 @@
           "response": []
         },
         {
-          "name": "Initiate Sale – Direct CARD (payType=1)",
+          "name": "Initiate Sale \u2013 Direct CARD (payType=1)",
           "event": [
             {
               "listen": "test",
@@ -506,19 +640,31 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "Accept", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
               "raw": "{\n  \"merchantId\": \"{{merchantId}}\",\n  \"orderId\": \"{{saleOrderId}}\",\n  \"amount\": {{amount}},\n  \"productCode\": \"UPI_QR\",\n  \"payType\": \"1\",\n  \"paymentMode\": \"CARD\",\n  \"paymentOptionCodes\": \"CC\",\n  \"cardNo\": \"REPLACE_TEST_CARD\",\n  \"cardExpiry\": \"202812\",\n  \"nameOnCard\": \"Test Customer\",\n  \"cvv\": \"123\",\n  \"currencyCode\": \"356\",\n  \"transactionType\": \"SALE\",\n  \"customerEmailID\": \"test@example.com\",\n  \"customerMobileNo\": \"9876543210\",\n  \"customerName\": \"Test Customer\",\n  \"returnURL\": \"{{returnURL}}\"\n}"
             },
             "url": "{{baseUrl}}/initiate-sale",
-            "description": "Direct CARD checkout.\n\nMandatory when `payType=1` and `paymentMode=CARD`: `cardNo`, `cardExpiry` (YYYYMM), `nameOnCard`, `cvv`.\n\nUse JioPay UAT test cards only — never real PANs in shared collections."
+            "description": "Direct CARD checkout.\n\nMandatory when `payType=1` and `paymentMode=CARD`: `cardNo`, `cardExpiry` (YYYYMM), `nameOnCard`, `cvv`.\n\nUse JioPay UAT test cards only \u2014 never real PANs in shared collections."
           },
           "response": []
         },
@@ -527,11 +673,20 @@
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -545,18 +700,167 @@
       ]
     },
     {
-      "name": "6. Refund",
+      "name": "6. Transactions",
+      "item": [
+        {
+          "name": "List transactions (GET)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('List transactions succeeded', function () {",
+                  "  pm.response.to.be.success;",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.items).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/transactions?fromDate=2026-12-01&toDate=2026-12-31&felexeiTransactionId={{felexeiTransactionId}}&transactionId={{felexeiTransactionId}}&page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "transactions"
+              ],
+              "query": [
+                {
+                  "key": "fromDate",
+                  "value": "2026-12-01"
+                },
+                {
+                  "key": "toDate",
+                  "value": "2026-12-31"
+                },
+                {
+                  "key": "felexeiTransactionId",
+                  "value": "{{felexeiTransactionId}}"
+                },
+                {
+                  "key": "transactionId",
+                  "value": "{{felexeiTransactionId}}",
+                  "description": "Matches JioPay txnID, Felexei transactionId, or merchantRefNo"
+                },
+                {
+                  "key": "merchantId",
+                  "value": "{{merchantId}}",
+                  "disabled": true
+                },
+                {
+                  "key": "partnerId",
+                  "value": "{{partnerId}}",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Filter by date range, Felexei txn id, JioPay txn id. JWT merchantId is always applied. Enable `partnerId` to list all Felexei merchants under that partner (must match the token merchant's partner)."
+          },
+          "response": []
+        },
+        {
+          "name": "List transactions (POST)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "pm.test('List transactions POST succeeded', function () {",
+                  "  pm.response.to.be.success;",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.items).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromDate\": \"2026-12-01\",\n  \"toDate\": \"2026-12-31\",\n  \"felexeiTransactionId\": \"{{felexeiTransactionId}}\",\n  \"transactionId\": \"{{felexeiTransactionId}}\",\n  \"page\": 1,\n  \"limit\": 20\n}"
+            },
+            "url": "{{baseUrl}}/transactions/list",
+            "description": "Same filters as GET. Add `partnerId` to list partner-scoped merchants."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "7. Refund",
       "item": [
         {
           "name": "Initiate refund",
           "request": {
             "auth": {
               "type": "bearer",
-              "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{accessToken}}",
+                  "type": "string"
+                }
+              ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -570,16 +874,26 @@
       ]
     },
     {
-      "name": "7. Callbacks (webhooks)",
+      "name": "8. Callbacks (webhooks)",
       "item": [
         {
           "name": "JioPay callback (/jiopay-callback)",
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "X-Felexei-Signature", "value": "{{callbackSignature}}" },
-              { "key": "x-idempotency-key", "value": "idem-{{felexeiTransactionId}}", "disabled": true }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Felexei-Signature",
+                "value": "{{callbackSignature}}"
+              },
+              {
+                "key": "x-idempotency-key",
+                "value": "idem-{{felexeiTransactionId}}",
+                "disabled": true
+              }
             ],
             "body": {
               "mode": "raw",
@@ -595,8 +909,14 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "X-Felexei-Signature", "value": "{{callbackSignature}}" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Felexei-Signature",
+                "value": "{{callbackSignature}}"
+              }
             ],
             "body": {
               "mode": "raw",

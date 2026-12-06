@@ -5,10 +5,19 @@ import axios from 'axios';
 import axiosRetry from 'axios-retry';
 import { createHmac, randomInt } from 'crypto';
 import { Repository } from 'typeorm';
-import { VendorGenerateQrRequestDto, VendorInitiateSaleRequestDto } from '@felexei/lib-contracts';
+import {
+  mapJiopayPaymentStatus,
+  TransactionListRequestDto,
+  VendorGenerateQrRequestDto,
+  VendorInitiateSaleRequestDto,
+} from '@felexei/lib-contracts';
 import { RpcException } from '@nestjs/microservices';
 import { JiopayTransaction } from './entities/jiopay-transaction.entity';
 import { JiopayCallback } from './entities/jiopay-callback.entity';
+import {
+  applyTranCtxToRedirectUri,
+  JiopayRedirectError,
+} from './jiopay-redirect.util';
 
 @Injectable()
 export class JioPaymentServiceService {
@@ -752,7 +761,8 @@ export class JioPaymentServiceService {
           orderId,
           amount: payload.amount,
           currency: payload.currencyCode ?? '356',
-          status: 'INITIATED',
+          status: 'PENDING_CUSTOMER_AUTH',
+          tranCtx: vendorResult.tranCtx,
           raw: {
             flow: 'initiate_sale',
             payType,
@@ -763,6 +773,10 @@ export class JioPaymentServiceService {
             showOTPCapturePage: vendorResult.showOTPCapturePage,
           },
         }),
+      );
+
+      this.logger.log(
+        `JioPay initiateSale saved merchantTxnNo=${felexeiTransactionId} responseCode=${vendorResult.responseCode ?? 'R1000'} tranCtx=${vendorResult.tranCtx ?? '-'}`,
       );
 
       return {
@@ -779,7 +793,7 @@ export class JioPaymentServiceService {
         generateOTPURI: vendorResult.generateOTPURI,
         verifyOTPURI: vendorResult.verifyOTPURI,
         authorizeURI: vendorResult.authorizeURI,
-        status: 'INITIATED',
+        status: 'PENDING_CUSTOMER_AUTH',
       };
     } catch (error) {
       const message = this.extractErrorMessage(
@@ -838,12 +852,14 @@ export class JioPaymentServiceService {
       this.logger.warn(
         'JIOPAY_INITIATE_SALE_URL / JIOPAY_BASE_URL not set – returning mock initiate sale',
       );
-      return {
+      const mock = applyTranCtxToRedirectUri({
         responseCode: 'R1000',
+        merchantTxnNo: payload.felexeiTransactionId,
         redirectURI: `https://example.local/mock-checkout?txn=${payload.felexeiTransactionId}`,
         tranCtx: `MOCK-${payload.felexeiTransactionId}`,
         showOTPCapturePage: 'N',
-      };
+      });
+      return mock;
     }
 
     if (!merchantId || !secretKey) {
@@ -916,13 +932,7 @@ export class JioPaymentServiceService {
     ]);
 
     this.logger.log(
-      `=== JIOPAY INITIATE SALE START === url=${resolvedUrl} merchantTxnNo=${payload.felexeiTransactionId} payType=${payload.payType} paymentMode=${payload.paymentMode ?? '-'}`,
-    );
-    this.logger.log(
-      `JioPay initiateSale REQUEST: ${JSON.stringify({
-        ...requestJson,
-        // keep hash for vendor troubleshooting; never log secret key
-      })}`,
+      `=== JIOPAY INITIATE SALE START === merchantTxnNo=${payload.felexeiTransactionId} payType=${payload.payType}`,
     );
 
     let response;
@@ -942,22 +952,23 @@ export class JioPaymentServiceService {
         });
       }
       if (axios.isAxiosError(error) && error.response?.data) {
-        this.logger.warn(
-          `JioPay initiateSale HTTP error: ${JSON.stringify(error.response.data)}`,
-        );
         const errData = error.response.data as {
           responseCode?: string;
+          merchantTxnNo?: string;
           responseDescription?: string;
           respDescription?: string;
           message?: string;
         };
+        this.logger.warn(
+          `JioPay initiateSale HTTP error status=${error.response.status} responseCode=${errData.responseCode ?? '-'} merchantTxnNo=${errData.merchantTxnNo ?? payload.felexeiTransactionId}`,
+        );
         throw new RpcException({
           status: 'error',
           message:
             errData.responseDescription ??
             errData.respDescription ??
             errData.message ??
-            `JioPay initiateSale failed (${error.response.status})`,
+            `JioPay initiateSale failed (responseCode=${errData.responseCode ?? 'unknown'}, merchantTxnNo=${errData.merchantTxnNo ?? payload.felexeiTransactionId})`,
         });
       }
       throw error;
@@ -968,41 +979,98 @@ export class JioPaymentServiceService {
       responseDescription?: string;
       respDescription?: string;
       message?: string;
-      redirectURI?: string;
-      tranCtx?: string;
-      showOTPCapturePage?: string;
-      generateOTPURI?: string;
-      verifyOTPURI?: string;
-      authorizeURI?: string;
       merchantId?: string;
+      aggregatorID?: string | null;
+      merchantTxnNo?: string;
+      redirectURI?: string | null;
+      showOTPCapturePage?: string | null;
+      generateOTPURI?: string | null;
+      verifyOTPURI?: string | null;
+      authorizeURI?: string | null;
+      tranCtx?: string | null;
+      secureHash?: string | null;
     };
     this.logger.log(
-      `JioPay initiateSale RESPONSE: ${JSON.stringify(response.data)}`,
-    );
-    this.logger.log(
-      `JioPay initiateSale responseCode=${data?.responseCode} desc=${data?.responseDescription ?? data?.respDescription ?? '-'} hasRedirect=${Boolean(data?.redirectURI)}`,
+      `JioPay initiateSale responseCode=${data?.responseCode ?? '-'} merchantTxnNo=${data?.merchantTxnNo ?? payload.felexeiTransactionId} tranCtx=${data?.tranCtx ?? '-'}`,
     );
 
-    if (String(data?.responseCode ?? '').trim() !== 'R1000') {
-      throw new RpcException({
-        status: 'error',
-        message:
-          data?.responseDescription ??
-          data?.respDescription ??
-          data?.message ??
-          `Initiate sale failed (responseCode=${data?.responseCode ?? 'unknown'})`,
+    if (data.secureHash) {
+      this.verifyInitiateSaleResponseHash(data, trimmedSecretKey);
+    }
+
+    let patched;
+    try {
+      patched = applyTranCtxToRedirectUri({
+        responseCode: data.responseCode,
+        merchantId: data.merchantId,
+        aggregatorID: data.aggregatorID,
+        merchantTxnNo: data.merchantTxnNo ?? payload.felexeiTransactionId,
+        redirectURI: data.redirectURI,
+        showOTPCapturePage: data.showOTPCapturePage,
+        generateOTPURI: data.generateOTPURI,
+        verifyOTPURI: data.verifyOTPURI,
+        authorizeURI: data.authorizeURI,
+        tranCtx: data.tranCtx,
       });
+    } catch (error) {
+      if (error instanceof JiopayRedirectError) {
+        throw new RpcException({
+          status: 'error',
+          message: error.message,
+        });
+      }
+      throw error;
     }
 
     return {
-      responseCode: data.responseCode,
-      redirectURI: data.redirectURI,
-      tranCtx: data.tranCtx,
-      showOTPCapturePage: data.showOTPCapturePage,
-      generateOTPURI: data.generateOTPURI,
-      verifyOTPURI: data.verifyOTPURI,
-      authorizeURI: data.authorizeURI,
+      responseCode: patched.responseCode,
+      redirectURI: patched.redirectURI,
+      tranCtx: patched.tranCtx,
+      showOTPCapturePage: patched.showOTPCapturePage ?? undefined,
+      generateOTPURI: patched.generateOTPURI ?? undefined,
+      verifyOTPURI: patched.verifyOTPURI ?? undefined,
+      authorizeURI: patched.authorizeURI ?? undefined,
     };
+  }
+
+  private verifyInitiateSaleResponseHash(
+    data: {
+      responseCode?: string;
+      merchantId?: string;
+      aggregatorID?: string | null;
+      merchantTxnNo?: string;
+      redirectURI?: string | null;
+      showOTPCapturePage?: string | null;
+      generateOTPURI?: string | null;
+      verifyOTPURI?: string | null;
+      authorizeURI?: string | null;
+      tranCtx?: string | null;
+      secureHash?: string | null;
+    },
+    secretKey: string,
+  ) {
+    const received = String(data.secureHash ?? '').trim().toLowerCase();
+    const { secureHash: expected } = this.generateSecureHash(
+      {
+        responseCode: data.responseCode,
+        merchantId: data.merchantId,
+        aggregatorID: data.aggregatorID,
+        merchantTxnNo: data.merchantTxnNo,
+        redirectURI: data.redirectURI,
+        showOTPCapturePage: data.showOTPCapturePage,
+        generateOTPURI: data.generateOTPURI,
+        verifyOTPURI: data.verifyOTPURI,
+        authorizeURI: data.authorizeURI,
+        tranCtx: data.tranCtx,
+      },
+      secretKey,
+    );
+    if (received !== expected.toLowerCase()) {
+      throw new RpcException({
+        status: 'error',
+        message: `JioPay initiateSale secureHash mismatch (responseCode=${data.responseCode ?? 'unknown'}, merchantTxnNo=${data.merchantTxnNo ?? 'unknown'})`,
+      });
+    }
   }
 
   /** FEL + YYYYMMDD + 9 digits = 20 chars (JioPay merchantTxnNo max). */
@@ -1053,11 +1121,129 @@ export class JioPaymentServiceService {
         if (jioTxnId) {
           txn.jioTxnId = jioTxnId;
         }
-        txn.status = responseCode === '0000' ? 'SUCCESS' : 'FAILED';
+        txn.status = mapJiopayPaymentStatus(responseCode);
         await this.transactionRepo.save(txn);
       }
     }
 
     return { status: 'saved' };
+  }
+
+  async listTransactions(query: TransactionListRequestDto) {
+    const merchantIds = [
+      ...(query.merchantIds ?? []),
+      query.merchantId,
+    ]
+      .map((id) => String(id ?? '').trim())
+      .filter(Boolean);
+    const uniqueMerchantIds = [...new Set(merchantIds)];
+    if (!uniqueMerchantIds.length) {
+      throw new RpcException({
+        status: 'error',
+        message: 'merchantId is required',
+      });
+    }
+
+    const page = Math.max(1, Number(query.page ?? 1) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query.limit ?? 20) || 20));
+    const { from, to } = this.resolveDateRange(query);
+
+    const qb = this.transactionRepo
+      .createQueryBuilder('txn')
+      .where('txn.merchantId IN (:...merchantIds)', {
+        merchantIds: uniqueMerchantIds,
+      });
+
+    const felexeiTransactionId = String(
+      query.felexeiTransactionId ?? '',
+    ).trim();
+    if (felexeiTransactionId) {
+      qb.andWhere('txn.felexeiTransactionId = :felexeiTransactionId', {
+        felexeiTransactionId,
+      });
+    }
+
+    const transactionId = String(query.transactionId ?? '').trim();
+    if (transactionId) {
+      qb.andWhere(
+        '(txn.jioTxnId = :transactionId OR txn.transactionId = :transactionId OR txn.merchantRefNo = :transactionId)',
+        { transactionId },
+      );
+    }
+
+    if (from) {
+      qb.andWhere('txn.createdAt >= :from', { from });
+    }
+    if (to) {
+      qb.andWhere('txn.createdAt <= :to', { to });
+    }
+
+    qb.orderBy('txn.createdAt', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit);
+
+    const [rows, total] = await qb.getManyAndCount();
+
+    return {
+      items: rows.map((txn) => ({
+        merchantId: txn.merchantId,
+        orderId: txn.orderId,
+        transactionId: txn.transactionId,
+        felexeiTransactionId: txn.felexeiTransactionId,
+        jioTxnId: txn.jioTxnId ?? undefined,
+        merchantRefNo: txn.merchantRefNo,
+        amount: Number(txn.amount),
+        currency: txn.currency,
+        status: txn.status,
+        tranCtx: txn.tranCtx ?? undefined,
+        createdAt: txn.createdAt.toISOString(),
+        updatedAt: txn.updatedAt.toISOString(),
+      })),
+      page,
+      limit,
+      total,
+    };
+  }
+
+  private resolveDateRange(query: TransactionListRequestDto): {
+    from?: Date;
+    to?: Date;
+  } {
+    const fromRaw = String(query.fromDate ?? '').trim();
+    const toRaw = String(query.toDate ?? '').trim();
+    const dayRaw = String(query.date ?? '').trim();
+
+    if (!fromRaw && !toRaw && dayRaw) {
+      const day = this.parseFilterDate(dayRaw, 'date');
+      const from = new Date(day);
+      from.setUTCHours(0, 0, 0, 0);
+      const to = new Date(day);
+      to.setUTCHours(23, 59, 59, 999);
+      return { from, to };
+    }
+
+    return {
+      from: fromRaw ? this.parseFilterDate(fromRaw, 'fromDate') : undefined,
+      to: toRaw ? this.parseFilterDate(toRaw, 'toDate', true) : undefined,
+    };
+  }
+
+  private parseFilterDate(
+    value: string,
+    field: string,
+    endOfDayIfDateOnly = false,
+  ): Date {
+    const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+    const parsed = new Date(dateOnly ? `${value}T00:00:00.000Z` : value);
+    if (Number.isNaN(parsed.getTime())) {
+      throw new RpcException({
+        status: 'error',
+        message: `Invalid ${field}`,
+      });
+    }
+    if (dateOnly && endOfDayIfDateOnly) {
+      parsed.setUTCHours(23, 59, 59, 999);
+    }
+    return parsed;
   }
 }

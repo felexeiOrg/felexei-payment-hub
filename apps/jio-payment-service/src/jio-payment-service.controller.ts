@@ -39,4 +39,9 @@ export class JioPaymentServiceController {
       body.payload,
     );
   }
+
+  @MessagePattern('vendor.list_transactions')
+  listTransactions(@Body() body: any) {
+    return this.jioPaymentServiceService.listTransactions(body);
+  }
 }

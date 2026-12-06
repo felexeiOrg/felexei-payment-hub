@@ -30,7 +30,9 @@ import { MerchantEventLog } from './entities/merchant-event-log.entity';
         MerchantVendorCredential,
         MerchantEventLog,
       ],
-      synchronize: true,
+      synchronize: ['true', '1', 'yes'].includes(
+        String(process.env.AUTO_CREATE_DB ?? '').toLowerCase(),
+      ),
     }),
     TypeOrmModule.forFeature([
       Merchant,

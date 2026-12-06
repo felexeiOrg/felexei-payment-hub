@@ -21,7 +21,9 @@ import { JiopayCallback } from './entities/jiopay-callback.entity';
         database:
           configService.get<string>('JIOPAY_DB_NAME') ?? 'felexei_jiopay',
         entities: [JiopayTransaction, JiopayCallback],
-        synchronize: true,
+        synchronize: ['true', '1', 'yes'].includes(
+          String(configService.get<string>('AUTO_CREATE_DB') ?? '').toLowerCase(),
+        ),
       }),
     }),
     TypeOrmModule.forFeature([JiopayTransaction, JiopayCallback]),

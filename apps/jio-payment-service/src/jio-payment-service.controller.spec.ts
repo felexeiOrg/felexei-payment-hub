@@ -20,6 +20,12 @@ describe('JioPaymentServiceController', () => {
       },
     }),
     saveCallback: jest.fn().mockResolvedValue({ status: 'saved' }),
+    listTransactions: jest.fn().mockResolvedValue({
+      items: [],
+      page: 1,
+      limit: 20,
+      total: 0,
+    }),
   };
 
   beforeEach(async () => {
@@ -53,6 +59,15 @@ describe('JioPaymentServiceController', () => {
       foo: 'bar',
     });
     expect(result.status).toBe('saved');
+  });
+
+  it('delegates listTransactions to the service', async () => {
+    const result = await controller.listTransactions({
+      merchantId: 'MID-1',
+      felexeiTransactionId: 'FEL202612060000000001',
+    });
+    expect(serviceMock.listTransactions).toHaveBeenCalled();
+    expect(result.total).toBe(0);
   });
 
   it('delegates initiateRefund to the service', async () => {

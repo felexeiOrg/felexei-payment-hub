@@ -1,4 +1,5 @@
-import { IsNumber, IsOptional, IsString } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
 import { VendorKey } from './vendor.enum';
 
 export class PaymentGenerateQrRequestDto {
@@ -308,6 +309,7 @@ export class PaymentInitiateSaleResponseDataDto {
   merchantOrderId!: string;
   merchantTxnNo!: string;
   payType!: string;
+  /** Full Step 2 URL (`<JioPay redirectURI>?tranCtx=<tranCtx>`). Already includes tranCtx. */
   redirectURI?: string;
   tranCtx?: string;
   showOTPCapturePage?: string;
@@ -326,4 +328,85 @@ export class PaymentInitiateSaleResponseDto {
   code!: string;
   message!: string;
   data!: PaymentInitiateSaleResponseDataDto;
+}
+
+/** Query/body filters for GET|POST /v1/api/transactions */
+export class TransactionListRequestDto {
+  @IsOptional()
+  @IsString()
+  merchantId?: string;
+
+  /** When set, list all Felexei merchants under this partner (must match the caller's partner). */
+  @IsOptional()
+  @IsString()
+  partnerId?: string;
+
+  /** Filled by the gateway for partner-scoped queries. */
+  @IsOptional()
+  merchantIds?: string[];
+
+  @IsOptional()
+  @IsString()
+  felexeiTransactionId?: string;
+
+  /** JioPay txnID or internal transactionId / merchantRefNo */
+  @IsOptional()
+  @IsString()
+  transactionId?: string;
+
+  /** Inclusive start (`YYYY-MM-DD` or ISO datetime) */
+  @IsOptional()
+  @IsString()
+  fromDate?: string;
+
+  /** Inclusive end (`YYYY-MM-DD` or ISO datetime) */
+  @IsOptional()
+  @IsString()
+  toDate?: string;
+
+  /** Single calendar day (`YYYY-MM-DD`); ignored if fromDate/toDate are set */
+  @IsOptional()
+  @IsString()
+  date?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
+}
+
+export class TransactionListItemDto {
+  merchantId!: string;
+  orderId!: string;
+  transactionId!: string;
+  felexeiTransactionId!: string;
+  jioTxnId?: string;
+  merchantRefNo!: string;
+  amount!: number;
+  currency!: string;
+  status!: string;
+  tranCtx?: string;
+  createdAt!: string;
+  updatedAt!: string;
+}
+
+export class TransactionListResponseDto {
+  success!: boolean;
+  status!: string;
+  code!: string;
+  message!: string;
+  data!: {
+    items: TransactionListItemDto[];
+    page: number;
+    limit: number;
+    total: number;
+  };
 }

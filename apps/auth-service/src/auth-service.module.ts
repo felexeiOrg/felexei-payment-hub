@@ -24,7 +24,9 @@ const MERCHANT_SERVICE_CLIENT = 'MERCHANT_SERVICE_CLIENT';
       password: process.env.AUTH_DB_PASSWORD ?? 'postgres',
       database: process.env.AUTH_DB_NAME ?? 'felexei_auth',
       entities: [AuthToken, AuthRefreshToken],
-      synchronize: true,
+      synchronize: ['true', '1', 'yes'].includes(
+        String(process.env.AUTO_CREATE_DB ?? '').toLowerCase(),
+      ),
     }),
     TypeOrmModule.forFeature([AuthToken, AuthRefreshToken]),
     ClientsModule.register([

@@ -28,6 +28,10 @@ export class JiopayTransaction {
   @Column({ nullable: true })
   jioTxnId?: string;
 
+  /** JioPay Step 2 session (`tranCtx`), keyed with merchantTxnNo / felexeiTransactionId. */
+  @Column({ nullable: true })
+  tranCtx?: string;
+
   @Column({ nullable: true })
   externalClientId?: string;
 
@@ -46,7 +50,7 @@ export class JiopayTransaction {
   @Column({ nullable: true })
   qrData?: string;
 
-  /** INITIATED | PENDING | SUCCESS | FAILED */
+  /** INITIATED | PENDING_CUSTOMER_AUTH | PENDING | SUCCESS | FAILED */
   @Column({ default: 'INITIATED' })
   status!: string;
 

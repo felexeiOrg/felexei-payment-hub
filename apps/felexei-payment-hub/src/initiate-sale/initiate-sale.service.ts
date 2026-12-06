@@ -141,10 +141,12 @@ export class InitiateSaleService {
 
     const redirectURI = vendorResponse.redirectURI as string | undefined;
     const showOTP = String(vendorResponse.showOTPCapturePage ?? 'N');
+    const status =
+      (vendorResponse.status as string | undefined) ?? 'PENDING_CUSTOMER_AUTH';
 
     return {
       success: true,
-      status: 'INITIATED',
+      status,
       code: '00',
       message:
         payType === '0'

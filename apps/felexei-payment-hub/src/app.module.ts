@@ -12,6 +12,7 @@ import { GenerateQrModule } from './generate-qr/generate-qr.module';
 import { CallbackServiceModule } from './callback-service/callback-service.module';
 import { RefundMngModule } from './refund-mng/refund-mng.module';
 import { InitiateSaleModule } from './initiate-sale/initiate-sale.module';
+import { TransactionsModule } from './transactions/transactions.module';
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { InitiateSaleModule } from './initiate-sale/initiate-sale.module';
     InitiateSaleModule,
     RefundMngModule,
     CallbackServiceModule,
+    TransactionsModule,
   ],
   controllers: [AppController],
   providers: [
