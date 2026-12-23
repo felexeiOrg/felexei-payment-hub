@@ -1,0 +1,206 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${MERCHANT_DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${MERCHANT_DB_PASSWORD:-postgres}
+      POSTGRES_DB: ${MERCHANT_DB_NAME:-felexei_merchants}
+      AUTH_DB_NAME: ${AUTH_DB_NAME:-felexei_auth}
+      JIOPAY_DB_NAME: ${JIOPAY_DB_NAME:-felexei_jiopay}
+      CALLBACK_DB_NAME: ${CALLBACK_DB_NAME:-felexei_callbacks}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - felexei
+
+  merchant-onboarding:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+      args:
+        APP_NAME: felexei-merchant-onboarding
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      MERCHANT_SERVICE_HOST: 0.0.0.0
+      MERCHANT_SERVICE_PORT: ${MERCHANT_SERVICE_PORT:-3001}
+      MERCHANT_DB_HOST: postgres
+      MERCHANT_DB_PORT: 5432
+    volumes:
+      - .:/app
+      - merchant_node_modules:/app/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - felexei
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+      args:
+        APP_NAME: auth-service
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      AUTH_SERVICE_HOST: 0.0.0.0
+      AUTH_SERVICE_PORT: ${AUTH_SERVICE_PORT:-3002}
+      MERCHANT_SERVICE_HOST: merchant-onboarding
+      MERCHANT_SERVICE_PORT: ${MERCHANT_SERVICE_PORT:-3001}
+      AUTH_DB_HOST: postgres
+      AUTH_DB_PORT: 5432
+    volumes:
+      - .:/app
+      - auth_node_modules:/app/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+      merchant-onboarding:
+        condition: service_started
+    networks:
+      - felexei
+
+  router-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+      args:
+        APP_NAME: router-service
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      ROUTER_SERVICE_HOST: 0.0.0.0
+      ROUTER_SERVICE_PORT: ${ROUTER_SERVICE_PORT:-3003}
+      MERCHANT_SERVICE_HOST: merchant-onboarding
+      MERCHANT_SERVICE_PORT: ${MERCHANT_SERVICE_PORT:-3001}
+      JIOPAY_SERVICE_HOST: jio-payment-service
+      JIOPAY_SERVICE_PORT: ${JIOPAY_SERVICE_PORT:-3012}
+    volumes:
+      - .:/app
+      - router_node_modules:/app/node_modules
+    depends_on:
+      merchant-onboarding:
+        condition: service_started
+      jio-payment-service:
+        condition: service_started
+    networks:
+      - felexei
+
+  callback-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+      args:
+        APP_NAME: callback-service
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      CALLBACK_SERVICE_HOST: 0.0.0.0
+      CALLBACK_SERVICE_PORT: ${CALLBACK_SERVICE_PORT:-3004}
+    volumes:
+      - .:/app
+      - callback_node_modules:/app/node_modules
+    networks:
+      - felexei
+
+  jio-payment-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+      args:
+        APP_NAME: jio-payment-service
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      JIOPAY_SERVICE_HOST: 0.0.0.0
+      JIOPAY_SERVICE_PORT: ${JIOPAY_SERVICE_PORT:-3012}
+      JIOPAY_DB_HOST: postgres
+      JIOPAY_DB_PORT: 5432
+    volumes:
+      - .:/app
+      - jiopay_node_modules:/app/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - felexei
+
+  felexei-payment-hub:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+      args:
+        APP_NAME: felexei-payment-hub
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      PORT: ${PORT:-3000}
+      MERCHANT_SERVICE_HOST: merchant-onboarding
+      MERCHANT_SERVICE_PORT: ${MERCHANT_SERVICE_PORT:-3001}
+      AUTH_SERVICE_HOST: auth-service
+      AUTH_SERVICE_PORT: ${AUTH_SERVICE_PORT:-3002}
+      ROUTER_SERVICE_HOST: router-service
+      ROUTER_SERVICE_PORT: ${ROUTER_SERVICE_PORT:-3003}
+      CALLBACK_SERVICE_HOST: callback-service
+      CALLBACK_SERVICE_PORT: ${CALLBACK_SERVICE_PORT:-3004}
+      JIOPAY_SERVICE_HOST: jio-payment-service
+      JIOPAY_SERVICE_PORT: ${JIOPAY_SERVICE_PORT:-3012}
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - .:/app
+      - hub_node_modules:/app/node_modules
+    depends_on:
+      merchant-onboarding:
+        condition: service_started
+      auth-service:
+        condition: service_started
+      router-service:
+        condition: service_started
+      callback-service:
+        condition: service_started
+      jio-payment-service:
+        condition: service_started
+    networks:
+      - felexei
+
+volumes:
+  postgres_data:
+  merchant_node_modules:
+  auth_node_modules:
+  router_node_modules:
+  callback_node_modules:
+  jiopay_node_modules:
+  hub_node_modules:
+
+networks:
+  felexei:
+    driver: bridge

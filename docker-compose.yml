@@ -1,0 +1,196 @@
+services:
+  felexei-merchant-onboarding:
+    image: docker.io/techatfelexei/felexei_merchant_onboarding:${VERSION:-latest}
+    container_name: felexei-merchant-onboarding
+    env_file:
+      - .env
+    init: true
+    expose:
+      - '3001'
+    environment:
+      NODE_ENV: prod
+      TZ: Asia/Kolkata
+      AUTO_CREATE_DB: ${AUTO_CREATE_DB:-false}
+      MERCHANT_DB_HOST: ${MERCHANT_DB_HOST}
+      MERCHANT_DB_PORT: ${MERCHANT_DB_PORT:-5432}
+      MERCHANT_DB_USER: ${MERCHANT_DB_USER}
+      MERCHANT_DB_PASSWORD: ${MERCHANT_DB_PASSWORD}
+      MERCHANT_DB_NAME: ${MERCHANT_DB_NAME}
+      MERCHANT_SERVICE_HOST: 0.0.0.0
+      MERCHANT_SERVICE_PORT: 3001
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+    restart: always
+    networks:
+      - upi-net
+
+  auth-service:
+    image: docker.io/techatfelexei/felexei_auth_service:${VERSION:-latest}
+    container_name: auth-service
+    env_file:
+      - .env
+    init: true
+    expose:
+      - '3002'
+    environment:
+      NODE_ENV: prod
+      TZ: Asia/Kolkata
+      AUTO_CREATE_DB: ${AUTO_CREATE_DB:-false}
+      AUTH_DB_HOST: ${AUTH_DB_HOST}
+      AUTH_DB_PORT: ${AUTH_DB_PORT:-5432}
+      AUTH_DB_USER: ${AUTH_DB_USER}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      AUTH_DB_NAME: ${AUTH_DB_NAME}
+      AUTH_SERVICE_HOST: 0.0.0.0
+      AUTH_SERVICE_PORT: 3002
+      MERCHANT_SERVICE_HOST: felexei-merchant-onboarding
+      MERCHANT_SERVICE_PORT: 3001
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_TTL_SECONDS: ${JWT_TTL_SECONDS:-600}
+      JWT_REFRESH_TTL_SECONDS: ${JWT_REFRESH_TTL_SECONDS:-86400}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+    depends_on:
+      felexei-merchant-onboarding:
+        condition: service_started
+    restart: always
+    networks:
+      - upi-net
+
+  callback-service:
+    image: docker.io/techatfelexei/felexei_callback_service:${VERSION:-latest}
+    container_name: callback-service
+    env_file:
+      - .env
+    init: true
+    expose:
+      - '3004'
+    environment:
+      NODE_ENV: prod
+      TZ: Asia/Kolkata
+      AUTO_CREATE_DB: ${AUTO_CREATE_DB:-false}
+      CALLBACK_DB_HOST: ${CALLBACK_DB_HOST}
+      CALLBACK_DB_PORT: ${CALLBACK_DB_PORT:-5432}
+      CALLBACK_DB_USER: ${CALLBACK_DB_USER}
+      CALLBACK_DB_PASSWORD: ${CALLBACK_DB_PASSWORD}
+      CALLBACK_DB_NAME: ${CALLBACK_DB_NAME}
+      CALLBACK_SERVICE_HOST: 0.0.0.0
+      CALLBACK_SERVICE_PORT: 3004
+      MERCHANT_SERVICE_HOST: felexei-merchant-onboarding
+      MERCHANT_SERVICE_PORT: 3001
+      JIOPAY_SERVICE_HOST: jio-payment-service
+      JIOPAY_SERVICE_PORT: 3012
+      JIOPAY_CALLBACK_SECRET: ${JIOPAY_CALLBACK_SECRET}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      FELEXEI_PAYMENT_HUB_URL: http://felexei-payment-hub:3000
+    depends_on:
+      felexei-merchant-onboarding:
+        condition: service_started
+    restart: always
+    networks:
+      - upi-net
+
+  router-service:
+    image: docker.io/techatfelexei/felexei_router_service:${VERSION:-latest}
+    container_name: router-service
+    env_file:
+      - .env
+    init: true
+    expose:
+      - '3003'
+    environment:
+      NODE_ENV: prod
+      TZ: Asia/Kolkata
+      AUTO_CREATE_DB: ${AUTO_CREATE_DB:-false}
+      ROUTER_SERVICE_HOST: 0.0.0.0
+      ROUTER_SERVICE_PORT: 3003
+      MERCHANT_SERVICE_HOST: felexei-merchant-onboarding
+      MERCHANT_SERVICE_PORT: 3001
+      CALLBACK_SERVICE_HOST: callback-service
+      CALLBACK_SERVICE_PORT: 3004
+      JIOPAY_SERVICE_HOST: jio-payment-service
+      JIOPAY_SERVICE_PORT: 3012
+    depends_on:
+      felexei-merchant-onboarding:
+        condition: service_started
+      callback-service:
+        condition: service_started
+    restart: always
+    networks:
+      - upi-net
+
+  jio-payment-service:
+    image: docker.io/techatfelexei/felexei_jio_payment_service:${VERSION:-latest}
+    container_name: jio-payment-service
+    env_file:
+      - .env
+    init: true
+    expose:
+      - '3012'
+    environment:
+      NODE_ENV: prod
+      TZ: Asia/Kolkata
+      AUTO_CREATE_DB: ${AUTO_CREATE_DB:-false}
+      JIOPAY_DB_HOST: ${JIOPAY_DB_HOST}
+      JIOPAY_DB_PORT: ${JIOPAY_DB_PORT:-5432}
+      JIOPAY_DB_USER: ${JIOPAY_DB_USER}
+      JIOPAY_DB_PASSWORD: ${JIOPAY_DB_PASSWORD}
+      JIOPAY_DB_NAME: ${JIOPAY_DB_NAME}
+      JIOPAY_SERVICE_HOST: 0.0.0.0
+      JIOPAY_SERVICE_PORT: 3012
+      JIOPAY_BASE_URL: ${JIOPAY_BASE_URL}
+      JIOPAY_QR_API_URL: ${JIOPAY_QR_API_URL:-}
+      JIOPAY_STATUS_API_URL: ${JIOPAY_STATUS_API_URL:-}
+      JIOPAY_REFUND_API_URL: ${JIOPAY_REFUND_API_URL:-}
+      JIOPAY_INITIATE_SALE_URL: ${JIOPAY_INITIATE_SALE_URL:-}
+      JIOPAY_MERCHANT_ID: ${JIOPAY_MERCHANT_ID:-}
+      JIOPAY_SECRET_KEY: ${JIOPAY_SECRET_KEY:-}
+      NODE_USE_ENV_PROXY: "1"
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,felexei-merchant-onboarding,auth-service,router-service,callback-service,jio-payment-service,felexei-payment-hub}
+      no_proxy: ${NO_PROXY:-localhost,127.0.0.1,felexei-merchant-onboarding,auth-service,router-service,callback-service,jio-payment-service,felexei-payment-hub}
+    restart: always
+    networks:
+      - upi-net
+
+  felexei-payment-hub:
+    image: docker.io/techatfelexei/felexei_payment_hub:${VERSION:-latest}
+    container_name: felexei-payment-hub
+    env_file:
+      - .env
+    init: true
+    ports:
+      - '3000:3000'
+    environment:
+      NODE_ENV: prod
+      TZ: Asia/Kolkata
+      AUTO_CREATE_DB: ${AUTO_CREATE_DB:-false}
+      PORT: 3000
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      DEFAULT_VENDOR_KEY: ${DEFAULT_VENDOR_KEY:-jiopay}
+      CORS_ORIGIN: ${CORS_ORIGIN:-}
+      AUTH_SERVICE_HOST: auth-service
+      AUTH_SERVICE_PORT: 3002
+      MERCHANT_SERVICE_HOST: felexei-merchant-onboarding
+      MERCHANT_SERVICE_PORT: 3001
+      ROUTER_SERVICE_HOST: router-service
+      ROUTER_SERVICE_PORT: 3003
+      CALLBACK_SERVICE_HOST: callback-service
+      CALLBACK_SERVICE_PORT: 3004
+      JIOPAY_SERVICE_HOST: jio-payment-service
+      JIOPAY_SERVICE_PORT: 3012
+      JIOPAY_CALLBACK_SECRET: ${JIOPAY_CALLBACK_SECRET}
+    depends_on:
+      auth-service:
+        condition: service_started
+      router-service:
+        condition: service_started
+      jio-payment-service:
+        condition: service_started
+    restart: always
+    networks:
+      - upi-net
+
+networks:
+  upi-net:
+    external: true

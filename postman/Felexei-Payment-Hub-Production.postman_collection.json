@@ -1,0 +1,235 @@
+{
+  "info": {
+    "_postman_id": "felexei-payment-hub-merchant-production",
+    "name": "Felexei Payment Hub – Merchant Production",
+    "description": "Production APIs for merchants.\n\n**Base URL:** `https://api.felexei.com/v1/api`\n\n**Setup (once):** set collection variables `merchantId` and `accessKey` (issued by Felexei). Set `returnURL` to your HTTPS page (max 64 characters).\n\n**Flow:**\n1. Get access token\n2. Initiate Sale (`payType=0` hosted checkout) — open `data.redirectURI` in the browser as-is (it already includes `tranCtx`)\n3. Status check — uses saved `felexeiTransactionId`\n\nScripts auto-save `accessToken`, `felexeiTransactionId`, and `redirectURI`. `orderId` is generated uniquely on each Initiate Sale call.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "https://api.felexei.com/v1/api" },
+    { "key": "merchantId", "value": "" },
+    { "key": "accessKey", "value": "" },
+    { "key": "accessToken", "value": "" },
+    { "key": "orderId", "value": "" },
+    { "key": "felexeiTransactionId", "value": "" },
+    { "key": "redirectURI", "value": "" },
+    { "key": "tranCtx", "value": "" },
+    { "key": "amount", "value": "10.00" },
+    { "key": "returnURL", "value": "https://merchant.example.com/jiopay/return" }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "function saveIf(key, value) {",
+          "  if (value === undefined || value === null) { return; }",
+          "  const text = String(value).trim();",
+          "  if (!text) { return; }",
+          "  pm.collectionVariables.set(key, text);",
+          "}",
+          "try {",
+          "  const json = pm.response.json();",
+          "  const data = json.data || json;",
+          "  saveIf('accessToken', json.accessToken || json.token || data.accessToken);",
+          "  saveIf('felexeiTransactionId', data.felexeiTransactionId || json.felexeiTransactionId);",
+          "  saveIf('redirectURI', data.redirectURI);",
+          "  saveIf('tranCtx', data.tranCtx);",
+          "} catch (e) {}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Get access token",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const json = pm.response.json();",
+              "const token = json.accessToken || json.token || (json.data && json.data.accessToken);",
+              "if (token) {",
+              "  pm.collectionVariables.set('accessToken', token);",
+              "}",
+              "pm.test('Access token issued', function () {",
+              "  pm.response.to.be.success;",
+              "  pm.expect(token).to.be.a('string').and.not.empty;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"merchantId\": \"{{merchantId}}\",\n  \"accessKey\": \"{{accessKey}}\"\n}"
+        },
+        "url": "{{baseUrl}}/auth/token",
+        "description": "`POST https://api.felexei.com/v1/api/auth/token`\n\nSend Felexei `merchantId` + `accessKey`. The JWT is saved to `{{accessToken}}` and used on the next requests."
+      },
+      "response": [
+        {
+          "name": "Token issued",
+          "originalRequest": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantId\": \"{{merchantId}}\",\n  \"accessKey\": \"{{accessKey}}\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/token"
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"accessToken\": \"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...\",\n  \"tokenType\": \"Bearer\",\n  \"expiresIn\": 600\n}"
+        }
+      ]
+    },
+    {
+      "name": "2. Initiate Sale (hosted, payType=0)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set('orderId', 'ORD' + Date.now());"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const json = pm.response.json();",
+              "const data = json.data || {};",
+              "if (data.felexeiTransactionId) {",
+              "  pm.collectionVariables.set('felexeiTransactionId', data.felexeiTransactionId);",
+              "}",
+              "if (data.redirectURI) {",
+              "  pm.collectionVariables.set('redirectURI', data.redirectURI);",
+              "}",
+              "if (data.tranCtx) {",
+              "  pm.collectionVariables.set('tranCtx', data.tranCtx);",
+              "}",
+              "pm.test('Hosted checkout initiated', function () {",
+              "  pm.response.to.be.success;",
+              "  pm.expect(json.success).to.eql(true);",
+              "  pm.expect(data.redirectURI).to.be.a('string').and.include('tranCtx=');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+        },
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"merchantId\": \"{{merchantId}}\",\n  \"orderId\": \"{{orderId}}\",\n  \"amount\": {{amount}},\n  \"productCode\": \"UPI_QR\",\n  \"payType\": \"0\",\n  \"currencyCode\": \"356\",\n  \"transactionType\": \"SALE\",\n  \"customerEmailID\": \"customer@example.com\",\n  \"customerMobileNo\": \"9876543210\",\n  \"customerName\": \"Customer\",\n  \"returnURL\": \"{{returnURL}}\"\n}"
+        },
+        "url": "{{baseUrl}}/initiate-sale",
+        "description": "`POST https://api.felexei.com/v1/api/initiate-sale`\n\nHosted checkout (`payType=0`). Requires `Authorization: Bearer {{accessToken}}`.\n\n`orderId` must be unique per payment (auto-generated).\n`returnURL` max 64 characters.\n\nOn success, redirect the customer to `data.redirectURI` as-is. Do not append `tranCtx` again.\nSave `data.felexeiTransactionId` for status check."
+      },
+      "response": [
+        {
+          "name": "Hosted checkout ready",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantId\": \"{{merchantId}}\",\n  \"orderId\": \"{{orderId}}\",\n  \"amount\": 10.00,\n  \"productCode\": \"UPI_QR\",\n  \"payType\": \"0\",\n  \"currencyCode\": \"356\",\n  \"transactionType\": \"SALE\",\n  \"returnURL\": \"{{returnURL}}\"\n}"
+            },
+            "url": "{{baseUrl}}/initiate-sale"
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"success\": true,\n  \"status\": \"PENDING_CUSTOMER_AUTH\",\n  \"code\": \"00\",\n  \"message\": \"Hosted checkout initiated successfully\",\n  \"data\": {\n    \"felexeiTransactionId\": \"FEL202612071234567890\",\n    \"merchantOrderId\": \"ORD1733580000000\",\n    \"merchantTxnNo\": \"FEL202612071234567890\",\n    \"payType\": \"0\",\n    \"redirectURI\": \"https://jiopay.co.in/pg/api/v2/authRedirect?tranCtx=R01a250ba-f1ea-7790-bbe0-21840f79f8e1\",\n    \"tranCtx\": \"R01a250ba-f1ea-7790-bbe0-21840f79f8e1\",\n    \"showOTPCapturePage\": \"N\",\n    \"amount\": 10,\n    \"currencyCode\": \"356\",\n    \"createdAt\": \"2026-12-07T13:39:18.077Z\"\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "3. Status check",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const json = pm.response.json();",
+              "pm.test('Status fetched', function () {",
+              "  pm.response.to.be.success;",
+              "  pm.expect(json.success).to.eql(true);",
+              "  pm.expect(['SUCCESS', 'FAILED', 'PENDING', 'PENDING_CUSTOMER_AUTH', 'INITIATED']).to.include(json.status);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": {
+          "type": "bearer",
+          "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+        },
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "Accept", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"merchantId\": \"{{merchantId}}\",\n  \"productCode\": \"UPI_QR\",\n  \"felexeiTransactionId\": \"{{felexeiTransactionId}}\"\n}"
+        },
+        "url": "{{baseUrl}}/generate-qr/status-check",
+        "description": "`POST https://api.felexei.com/v1/api/generate-qr/status-check`\n\nRequires Bearer token. Send `felexeiTransactionId` from Initiate Sale.\n\nHTTP 200 when JioPay status is fetched (`SUCCESS` / `FAILED` / `PENDING`). Call after the customer completes payment on `redirectURI`."
+      },
+      "response": [
+        {
+          "name": "Payment SUCCESS",
+          "originalRequest": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"merchantId\": \"{{merchantId}}\",\n  \"productCode\": \"UPI_QR\",\n  \"felexeiTransactionId\": \"{{felexeiTransactionId}}\"\n}"
+            },
+            "url": "{{baseUrl}}/generate-qr/status-check"
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"success\": true,\n  \"status\": \"SUCCESS\",\n  \"code\": \"00\",\n  \"message\": \"Transaction successful\",\n  \"data\": {\n    \"felexeiTransactionId\": \"FEL202612071234567890\",\n    \"jioTxnId\": \"4000478789698\",\n    \"amount\": \"10.00\",\n    \"paymentMode\": \"UPI\",\n    \"paymentDateTime\": \"20261207191345\"\n  }\n}"
+        }
+      ]
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import axiosRetry from 'axios-retry';
 import { createHmac, randomInt } from 'crypto';
 import { Repository } from 'typeorm';
 import {
+  mapJiopayCommandStatus,
   mapJiopayPaymentStatus,
   TransactionListRequestDto,
   VendorGenerateQrRequestDto,
@@ -240,51 +241,81 @@ export class JioPaymentServiceService {
       txnResponseCode?: string | number;
       txnRespDescription?: string;
       txnID?: string;
+      merchantTxnNo?: string;
+      amount?: string | number;
+      paymentMode?: string;
+      paymentDateTime?: string;
+      secureHash?: string | null;
     };
-    this.logger.log(`JioPay status raw response: ${JSON.stringify(data)}`);
+    this.logger.log(
+      `JioPay status raw response: responseCode=${data?.responseCode ?? '-'} txnStatus=${data?.txnStatus ?? '-'} txnResponseCode=${data?.txnResponseCode ?? '-'} txnID=${data?.txnID ?? '-'} merchantTxnNo=${data?.merchantTxnNo ?? '-'}`,
+    );
 
-    const responseCode = data?.responseCode?.toString?.().trim();
-    const txnResponseCode = data?.txnResponseCode?.toString?.().trim();
-    const txnStatus = data?.txnStatus?.toString?.().trim();
-    const responseOk = !responseCode || responseCode === '000';
-    const txnCodeOk = !txnResponseCode || txnResponseCode === '000';
-    const txnStatusOk = !txnStatus || txnStatus === 'SUC';
+    this.warnIfStatusHashMismatch(data, trimmedSecretKey);
 
-    if (data?.txnID) {
-      txn.jioTxnId = String(data.txnID).trim();
-    }
-
-    if (!responseOk || !txnCodeOk || !txnStatusOk) {
-      const message =
-        data?.txnRespDescription ??
-        data?.respDescription ??
-        'JioPay status check failed';
-      if (txnStatus && txnStatus !== 'SUC') {
-        txn.status =
-          txnStatus === 'FAIL' || txnStatus === 'FAL' ? 'FAILED' : txnStatus;
-        await this.transactionRepo.save(txn);
-      }
+    const mapped = mapJiopayCommandStatus(data);
+    if (!mapped.requestOk) {
       throw new RpcException({
         status: 'error',
-        message,
+        message:
+          data?.respDescription ??
+          'Unable to fetch transaction status from JioPay',
         felexeiTransactionId: txn.felexeiTransactionId,
       });
     }
 
-    txn.status = 'SUCCESS';
-    await this.transactionRepo.save(txn);
+    const jioTxnId = String(data?.txnID ?? '').trim();
+    if (jioTxnId) {
+      const storedJioTxnId = String(txn.jioTxnId ?? '').trim();
+      const sentOriginalTxnNo = originalTxnNo;
+      if (
+        storedJioTxnId &&
+        storedJioTxnId !== jioTxnId &&
+        sentOriginalTxnNo !== jioTxnId
+      ) {
+        this.logger.warn(
+          `JioPay status txnID=${jioTxnId} did not match stored jioTxnId=${storedJioTxnId} or originalTxnNo=${sentOriginalTxnNo} felexeiTransactionId=${txn.felexeiTransactionId}`,
+        );
+      }
+      if (!storedJioTxnId) {
+        txn.jioTxnId = jioTxnId;
+      }
+    }
+
+    if (mapped.unknownTxnStatus) {
+      this.logger.warn(
+        `JioPay status unknown txnStatus=${data?.txnStatus ?? '-'} txnResponseCode=${data?.txnResponseCode ?? '-'} felexeiTransactionId=${txn.felexeiTransactionId} — treating as PENDING`,
+      );
+    }
+
+    if (
+      mapped.paymentStatus === 'SUCCESS' ||
+      mapped.paymentStatus === 'FAILED'
+    ) {
+      txn.status = mapped.paymentStatus;
+      await this.transactionRepo.save(txn);
+    } else if (mapped.paymentStatus === 'PENDING' && txn.jioTxnId) {
+      await this.transactionRepo.save(txn);
+    }
+
+    const message =
+      mapped.paymentStatus === 'SUCCESS'
+        ? data?.txnRespDescription ?? 'Transaction successful'
+        : data?.txnRespDescription ??
+          data?.respDescription ??
+          'Status fetched successfully';
 
     return {
       success: true,
-      status: 'SUCCESS',
+      status: mapped.paymentStatus,
       code: '00',
-      message: data?.respDescription ?? 'Status fetched successfully',
+      message,
       data: {
         felexeiTransactionId: txn.felexeiTransactionId,
-        merchantOrderId: txn.orderId,
-        amount: Number(amount),
-        currency: txn.currency,
-        txnStatus: txnStatus || 'SUC',
+        jioTxnId: txn.jioTxnId ?? jioTxnId,
+        amount: String(data?.amount ?? amount),
+        paymentMode: data?.paymentMode,
+        paymentDateTime: data?.paymentDateTime,
       },
     };
   }
@@ -617,6 +648,29 @@ export class JioPaymentServiceService {
       .digest('hex');
 
     return { sortedEntries, valueString, secureHash };
+  }
+
+  private warnIfStatusHashMismatch(
+    data: Record<string, unknown>,
+    secretKey: string,
+  ) {
+    const received = String(data.secureHash ?? '').trim().toLowerCase();
+    if (!received) {
+      return;
+    }
+    const fields: Record<string, string | undefined | null> = {};
+    for (const [key, value] of Object.entries(data)) {
+      if (key === 'secureHash' || value === undefined || value === null) {
+        continue;
+      }
+      fields[key] = String(value);
+    }
+    const { secureHash: expected } = this.generateSecureHash(fields, secretKey);
+    if (received !== expected.toLowerCase()) {
+      this.logger.warn(
+        `JioPay status secureHash mismatch txnID=${data.txnID ?? '-'} merchantTxnNo=${data.merchantTxnNo ?? '-'} responseCode=${data.responseCode ?? '-'} — not treating as a failed transaction`,
+      );
+    }
   }
 
   private resolveRequestType(payOpt?: string): string {
